@@ -19,7 +19,10 @@
     try {
       const raw = localStorage.getItem(STORE_KEY);
       if (raw) return JSON.parse(raw);
-    } catch (e) {}
+    } catch (e) {
+      console.warn("저장된 CRM 데이터 파싱 실패로 기본 상태로 복구합니다:", e);
+      localStorage.removeItem(STORE_KEY);
+    }
     // 초기 예시 데이터 (사장님 실제 캘린더 형식 반영)
     return {
       pin: "7972",
