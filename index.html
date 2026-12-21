@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
+  <link rel="icon" href="assets/logo_dark.jpg" />
   <link rel="stylesheet" href="app.css" />
 </head>
 <body>
@@ -28,15 +29,14 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION</span>
+            <span>CLOUD EDITION v2.1</span>
           </div>
         </div>
         <nav class="side-nav">
           <button class="side-btn active" data-view="calendar" onclick="switchView('calendar')">📅 주간 예약 캘린더</button>
-          <button class="side-btn" data-view="consent" onclick="switchView('consent')">✍️ 전자 동의서 (전신)</button>
-          <button class="side-btn" data-view="chart" onclick="switchView('chart')">👤 고객 차트 · 메뉴결제</button>
-          <button class="side-btn" data-view="ba" onclick="switchView('ba')">📸 전후 비교사진 합성</button>
-          <button class="side-btn" data-view="settings" onclick="switchView('settings')">⚙️ 설정 · iCloud 연동</button>
+          <button class="side-btn" data-view="consent" onclick="switchView('consent')">✍️ 전자 동의서</button>
+          <button class="side-btn" data-view="chart" onclick="switchView('chart')">👤 고객 차트</button>
+          <button class="side-btn" data-view="settings" onclick="switchView('settings')">⚙️ 설정</button>
         </nav>
       </div>
       <div class="side-foot">
@@ -46,16 +46,19 @@
     </aside>
 
     <main class="main-area">
-      <!-- 1. 주간 예약 캘린더 (iCloud 직장 캘린더 스타일) -->
+      <!-- 1. 주간 예약 캘린더 (iCloud 직장 캘린더 실시간 연동) -->
       <section id="view-calendar" class="tab-view active">
         <div class="page-head">
-          <h2>주간 예약 캘린더 <span style="font-size:13px; color:var(--muted); font-weight:400;">(iCloud 직장 캘린더 연동형)</span></h2>
+          <div>
+            <h2>주간 예약 캘린더</h2>
+            <div id="icloudSyncBadge" class="sync-badge">iCloud 직장 캘린더 확인 중...</div>
+          </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button class="btn btn-outline" onclick="shiftWeek(-1)">◀ 이전 주</button>
             <button class="btn btn-outline" onclick="shiftWeek(0)">오늘</button>
             <button class="btn btn-outline" onclick="shiftWeek(1)">다음 주 ▶</button>
-            <button class="btn" onclick="openBookingModal()">+ 예약 추가</button>
-            <button class="btn btn-outline" onclick="exportICS()">iCloud(.ics) 내보내기</button>
+            <button class="btn btn-outline" onclick="syncICloudEvents(true)">🔄 새로고침</button>
+            <button class="btn" onclick="openBookingModal()">+ 로컬 예약 추가</button>
           </div>
         </div>
         <div id="weekRangeLabel" style="font-size:14px; font-weight:700; color:var(--taupe-dark); margin-bottom:10px;"></div>
@@ -64,10 +67,10 @@
         </div>
       </section>
 
-      <!-- 2. 전자 시술동의서 (페이스 + 전신 바디 앞/뒤 터치 도안) -->
+      <!-- 2. 전자 시술동의서 (페이스 · 바디 2탭 나노바나나3 도안) -->
       <section id="view-consent" class="tab-view">
         <div class="page-head">
-          <h2>전자 시술동의서 (페이스 · 전신 바디 도안)</h2>
+          <h2>전자 시술동의서 (페이스 · 바디 도안)</h2>
           <button id="guestBackBtn" class="btn btn-outline hidden" onclick="logoutApp()">잠금 화면으로</button>
         </div>
 
@@ -85,44 +88,19 @@
             <div class="chips" data-group="visit_path" data-mode="single"></div>
           </div>
 
-          <!-- 페이스 + 전신 바디 터치 도안 -->
+          <!-- 페이스 + 바디(앞·뒤) 터치 도안 -->
           <div class="card">
-            <h3 style="margin-bottom:6px;">2. 시술 부위 터치 표시 (페이스 · 전신 바디 앞/뒤)</h3>
+            <h3 style="margin-bottom:6px;">2. 시술 부위 터치 표시 (페이스 · 바디)</h3>
             <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
-              고민 부위를 손가락이나 펜으로 직접 콕 찍거나 그려주세요. (페이스 · 바디 앞면 · 바디 뒷면 전환 가능)
+              고민 부위를 손가락이나 펜으로 직접 콕 찍거나 그려주세요. (도안 그림 위에 그대로 저장됩니다)
             </p>
             <div class="diagram-tabs">
-              <button type="button" class="d-tab active" data-diag="face" onclick="switchDiagram('face')">페이스 정면</button>
-              <button type="button" class="d-tab" data-diag="bodyFront" onclick="switchDiagram('bodyFront')">전신 바디 (앞면)</button>
-              <button type="button" class="d-tab" data-diag="bodyBack" onclick="switchDiagram('bodyBack')">전신 바디 (뒷면)</button>
+              <button type="button" class="d-tab active" data-diag="face" onclick="switchDiagram('face')">페이스</button>
+              <button type="button" class="d-tab" data-diag="body" onclick="switchDiagram('body')">바디 (앞·뒤)</button>
             </div>
             <div class="diagram-stage" id="diagramStage">
-              <!-- 페이스 SVG -->
-              <svg id="svg-face" viewBox="0 0 340 430" fill="none">
-                <ellipse cx="170" cy="185" rx="92" ry="122" stroke="#8a7f78" stroke-width="2" />
-                <path d="M108 158 Q135 144 156 158 M184 158 Q205 144 232 158" stroke="#8a7f78" stroke-width="2" />
-                <ellipse cx="133" cy="166" rx="14" ry="7" stroke="#8a7f78" stroke-width="1.6" />
-                <ellipse cx="207" cy="166" rx="14" ry="7" stroke="#8a7f78" stroke-width="1.6" />
-                <path d="M170 166 L165 212 Q170 218 175 212" stroke="#8a7f78" stroke-width="1.6" />
-                <path d="M142 248 Q170 262 198 248" stroke="#8a7f78" stroke-width="2" />
-                <path d="M126 300 L126 365 M214 300 L214 365" stroke="#8a7f78" stroke-width="2" />
-                <text x="170" y="34" text-anchor="middle" font-size="12" fill="#8a7f78">FACE FRONT</text>
-              </svg>
-              <!-- 전신 앞면 SVG -->
-              <svg id="svg-bodyFront" viewBox="0 0 340 430" fill="none" style="display:none;">
-                <circle cx="170" cy="48" r="24" stroke="#8a7f78" stroke-width="2" />
-                <path d="M158 70 L158 88 L112 104 L96 205 L112 208 L128 130 L134 195 L126 250 L130 398 L156 398 L166 268 L174 268 L184 398 L210 398 L214 250 L206 195 L212 130 L228 208 L244 205 L228 104 L182 88 L182 70" stroke="#8a7f78" stroke-width="2" stroke-linejoin="round" />
-                <path d="M138 158 Q170 168 202 158 M142 196 Q170 202 198 196" stroke="#b5aba3" stroke-width="1.3" stroke-dasharray="4 3" />
-                <text x="170" y="420" text-anchor="middle" font-size="12" fill="#8a7f78">FULL BODY FRONT</text>
-              </svg>
-              <!-- 전신 뒷면 SVG -->
-              <svg id="svg-bodyBack" viewBox="0 0 340 430" fill="none" style="display:none;">
-                <circle cx="170" cy="48" r="24" stroke="#8a7f78" stroke-width="2" />
-                <path d="M158 70 L158 88 L112 104 L96 205 L112 208 L128 130 L134 195 L126 250 L130 398 L156 398 L166 268 L174 268 L184 398 L210 398 L214 250 L206 195 L212 130 L228 208 L244 205 L228 104 L182 88 L182 70" stroke="#8a7f78" stroke-width="2" stroke-linejoin="round" />
-                <path d="M170 92 L170 232 M132 238 Q170 256 208 238" stroke="#b5aba3" stroke-width="1.3" stroke-dasharray="4 3" />
-                <text x="170" y="420" text-anchor="middle" font-size="12" fill="#8a7f78">FULL BODY BACK</text>
-              </svg>
-              <canvas id="diagramCanvas" width="340" height="430"></canvas>
+              <img id="diagBgImg" src="assets/diagram_face.png" alt="시술 부위 도안" />
+              <canvas id="diagramCanvas" width="360" height="480"></canvas>
             </div>
             <div class="diagram-tools">
               <button type="button" class="btn btn-sm btn-outline" onclick="setDiagramMode('dot')" id="btnModeDot">● 점 찍기</button>
@@ -178,14 +156,17 @@
         </form>
       </section>
 
-      <!-- 3. 고객 차트 · 아미뷰티 메뉴판 원클릭 결제 -->
+      <!-- 3. 고객 차트 · 자유 결제/이력 · 사진첩 통합 -->
       <section id="view-chart" class="tab-view">
         <div class="page-head">
-          <h2>고객 차트 · 메뉴판 원클릭 결제/횟수</h2>
+          <h2>고객 차트 · 관리/결제 · 사진첩</h2>
         </div>
         <div class="crm-split">
           <div class="card">
-            <input type="text" id="custSearch" placeholder="이름 또는 연락처 검색..." oninput="renderCustomerList()" style="margin-bottom:12px;" />
+            <div style="display:flex; gap:6px; margin-bottom:12px;">
+              <input type="text" id="custSearch" placeholder="이름 또는 연락처 검색..." oninput="renderCustomerList()" />
+              <button class="btn" style="white-space:nowrap;" onclick="openQuickCustModal()">+ 추가</button>
+            </div>
             <div id="custList"></div>
           </div>
           <div class="card" id="custDetail">
@@ -194,26 +175,7 @@
         </div>
       </section>
 
-      <!-- 4. 전후 비교사진 자동 합성기 -->
-      <section id="view-ba" class="tab-view">
-        <div class="page-head">
-          <h2>전후 비교사진 자동 합성기 (1600×900)</h2>
-        </div>
-        <div class="grid-2">
-          <div class="card">
-            <div class="field"><label>고객 선택</label><select id="baCustSelect"></select></div>
-            <div class="field"><label>시술명</label><input type="text" id="baProgInput" value="티리온X 페이스 윤곽 케어" /></div>
-            <div class="field"><label>시술 전 (BEFORE) — 카메라 / 사진첩</label><input type="file" id="baBefore" accept="image/*" /></div>
-            <div class="field"><label>시술 후 (AFTER) — 카메라 / 사진첩</label><input type="file" id="baAfter" accept="image/*" /></div>
-            <button class="btn-full" onclick="generateBA()">아미뷰티 비교 카드 1초 생성</button>
-          </div>
-          <div class="card" id="baResultBox" style="text-align:center;">
-            <p style="color:var(--muted); padding:60px 0;">전/후 사진 2장을 선택하면 로고가 포함된 비교 카드가 생성됩니다.</p>
-          </div>
-        </div>
-      </section>
-
-      <!-- 5. 설정 · iCloud 연동 -->
+      <!-- 4. 설정 · 백업 · iCloud 연동 -->
       <section id="view-settings" class="tab-view">
         <div class="page-head"><h2>설정 · 백업 · iCloud 연동</h2></div>
         <div class="card">
@@ -222,6 +184,7 @@
             <input type="text" id="newPinInput" placeholder="새 비밀번호 (숫자 4~8자리)" />
             <button class="btn" onclick="changePin()">변경</button>
           </div>
+          <p style="font-size:12px; color:var(--muted); margin-top:8px;">※ iCloud 캘린더 암호화 복호화 키는 기본 PIN(7972) 기준으로 동기화됩니다.</p>
         </div>
         <div class="card">
           <h3 style="margin-bottom:10px;">데이터 백업 / 복원</h3>
@@ -231,30 +194,29 @@
           </div>
         </div>
         <div class="card">
-          <h3 style="margin-bottom:10px;">iCloud 「직장」 캘린더 · 나이스 NPC-1000 연동 안내</h3>
+          <h3 style="margin-bottom:10px;">iCloud 「직장」 캘린더 · 나이스 NPC-1000 안내</h3>
           <p style="font-size:13px; color:var(--muted); line-height:1.8;">
-            • <strong>iCloud 직장 캘린더 실시간 연동</strong>: 애플 계정(<code>appleid.apple.com</code>)에서 앱 전용 암호 1줄을 발급받아 PC/클라우드 동기화 스크립트에 넣으면 아이폰 기본 캘린더와 양방향 실시간 동기화됩니다. 현재는 <code>iCloud(.ics) 내보내기</code> 버튼으로 바로 가져갈 수 있습니다.<br />
-            • <strong>다중 기기 실시간 DB 동기화</strong>: 무료 Supabase(월 0원)를 연결하면 아이패드에서 서명한 동의서가 1초 만에 원장님 폰에 바로 뜹니다.<br />
-            • <strong>나이스 NPC-1000 포스 연동</strong>: 매장 카운터 PC에 나이스 <code>NVCAT</code> 설치 후 결제 버튼에 직접 연결 가능합니다.
+            • <strong>iCloud 직장 캘린더 자동 연동</strong>: 연결된 공개 캘린더가 15분 간격으로 자동 동기화되며, 상단 <code>🔄 새로고침</code>으로 최신 동기화 내역을 불러옵니다.<br />
+            • <strong>다중 기기 실시간 공유</strong>: 현재는 기기별 저장(브라우저)이며, 무료 Supabase 연결 시 아이패드·원장님 폰·PC가 1초 실시간 공유됩니다.<br />
+            • <strong>나이스 NPC-1000 포스 연동</strong>: 카운터 PC에 나이스 <code>NVCAT</code> 설치 후 결제 버튼에 직접 연결 가능합니다.
           </p>
         </div>
       </section>
     </main>
 
-    <!-- 모바일 하단 5탭 바 -->
+    <!-- 모바일 하단 4탭 바 -->
     <nav class="mobile-nav">
       <button class="active" data-view="calendar" onclick="switchView('calendar')"><span>📅</span>예약</button>
       <button data-view="consent" onclick="switchView('consent')"><span>✍️</span>동의서</button>
       <button data-view="chart" onclick="switchView('chart')"><span>👤</span>차트</button>
-      <button data-view="ba" onclick="switchView('ba')"><span>📸</span>비교</button>
       <button data-view="settings" onclick="switchView('settings')"><span>⚙️</span>설정</button>
     </nav>
   </div>
 
-  <!-- 예약 추가 모달 -->
+  <!-- 로컬 예약 추가 모달 -->
   <div id="bookingModal" class="modal-bg" onclick="if(event.target===this) closeBookingModal()">
     <div class="modal-panel">
-      <h3 style="margin-bottom:14px;">새 예약 등록</h3>
+      <h3 style="margin-bottom:14px;">새 로컬 예약 등록</h3>
       <div class="field"><label>고객명</label><input type="text" id="bkName" placeholder="예: 이민지" /></div>
       <div class="field"><label>시술/메모</label><input type="text" id="bkTitle" placeholder="예: 팔2회차 40만줄" /></div>
       <div class="grid-2">
@@ -271,6 +233,25 @@
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
         <button class="btn btn-outline" onclick="closeBookingModal()">취소</button>
         <button class="btn" onclick="saveBooking()">예약 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- iCloud 일정 상세 / 고객 차트 연결 모달 -->
+  <div id="eventDetailModal" class="modal-bg" onclick="if(event.target===this) closeEventModal()">
+    <div class="modal-panel" id="eventDetailBody"></div>
+  </div>
+
+  <!-- 고객 간편 추가 모달 -->
+  <div id="quickCustModal" class="modal-bg" onclick="if(event.target===this) closeQuickCustModal()">
+    <div class="modal-panel">
+      <h3 style="margin-bottom:14px;">고객 간편 등록</h3>
+      <div class="field"><label>고객명 *</label><input type="text" id="qName" placeholder="성함 입력" /></div>
+      <div class="field"><label>연락처</label><input type="tel" id="qPhone" placeholder="010-0000-0000 (미입력 시 임시 생성)" /></div>
+      <div class="field"><label>메모</label><input type="text" id="qMemo" placeholder="예: 당근 온다 10만줄 상담" /></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button class="btn btn-outline" onclick="closeQuickCustModal()">취소</button>
+        <button class="btn" onclick="saveQuickCust()">등록 후 차트 열기</button>
       </div>
     </div>
   </div>
