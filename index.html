@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=2.2" />
+  <link rel="stylesheet" href="app.css?v=2.3" />
 </head>
 <body>
   <!-- ================= 로그인 잠금 화면 ================= -->
@@ -29,7 +29,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v2.2</span>
+            <span>CLOUD EDITION v2.3</span>
           </div>
         </div>
         <nav class="side-nav">
@@ -61,7 +61,7 @@
             <button class="btn btn-outline" onclick="shiftWeek(0)">오늘</button>
             <button class="btn btn-outline" onclick="shiftWeek(1)">다음 주 ▶</button>
             <button class="btn btn-outline" onclick="syncICloudEvents(true)">🔄 새로고침</button>
-            <button class="btn" onclick="openBookingModal()">+ 로컬 예약 추가</button>
+            <button class="btn" onclick="openBookingModal()">+ iCloud 예약 추가</button>
           </div>
         </div>
         <div id="weekRangeLabel" style="font-size:14px; font-weight:700; color:var(--taupe-dark); margin-bottom:10px;"></div>
@@ -125,7 +125,7 @@
               <button type="button" class="d-tab" data-diag="body" onclick="switchDiagram('body')">바디 (앞·뒤)</button>
             </div>
             <div class="diagram-stage" id="diagramStage">
-              <img id="diagBgImg" src="assets/diagram_face.png?v=2.2" alt="시술 부위 도안" />
+              <img id="diagBgImg" src="assets/diagram_face.png?v=2.3" alt="시술 부위 도안" />
               <canvas id="diagramCanvas" width="360" height="480"></canvas>
             </div>
             <div class="diagram-tools">
@@ -243,15 +243,22 @@
     </nav>
   </div>
 
-  <!-- 로컬 예약 추가 모달 -->
+  <!-- iCloud 직장 예약 추가 모달 -->
   <div id="bookingModal" class="modal-bg" onclick="if(event.target===this) closeBookingModal()">
     <div class="modal-panel">
-      <h3 style="margin-bottom:14px;">새 로컬 예약 등록</h3>
-      <div class="field"><label>고객명</label><input type="text" id="bkName" placeholder="예: 이민지" /></div>
+      <h3 style="margin-bottom:14px;">새 iCloud 「직장」 예약 등록</h3>
+      <div class="field"><label>고객명 *</label><input type="text" id="bkName" placeholder="예: 이민지" /></div>
       <div class="field"><label>시술/메모</label><input type="text" id="bkTitle" placeholder="예: 팔2회차 40만줄" /></div>
-      <div class="grid-2">
+      <div class="grid-3">
         <div class="field"><label>날짜</label><input type="date" id="bkDate" /></div>
-        <div class="field"><label>시간</label><select id="bkHour"></select></div>
+        <div class="field"><label>시작 시</label><select id="bkHour"></select></div>
+        <div class="field">
+          <label>시작 분 / 소요</label>
+          <div style="display:flex; gap:4px;">
+            <select id="bkMin"><option value="00">00분</option><option value="30">30분</option></select>
+            <select id="bkDur"><option value="60">60분</option><option value="90">90분</option><option value="120">120분</option></select>
+          </div>
+        </div>
       </div>
       <div class="field">
         <label>담당 원장</label>
@@ -262,7 +269,7 @@
       </div>
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
         <button class="btn btn-outline" onclick="closeBookingModal()">취소</button>
-        <button class="btn" onclick="saveBooking()">예약 저장</button>
+        <button class="btn" id="bkSaveBtn" onclick="saveBooking()">iCloud에 바로 저장</button>
       </div>
     </div>
   </div>
@@ -327,7 +334,7 @@
     </div>
   </div>
 
-  <script src="menu-data.js?v=2.2"></script>
-  <script src="app.js?v=2.2"></script>
+  <script src="menu-data.js?v=2.3"></script>
+  <script src="app.js?v=2.3"></script>
 </body>
 </html>

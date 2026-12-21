@@ -1,7 +1,8 @@
-// 아미뷰티 프로급 클라우드 CRM v2.1 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v2.3 핵심 로직
 (function () {
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
+  const ICLOUD_API_BASE = "https://teammaster0824--amibeauty-icloud-bridge-web.us-east.modal.run";
 
   let state = loadState();
   let icloudEvents = [];
@@ -125,7 +126,26 @@
 
   window.syncICloudEvents = async function (showToast) {
     const badge = document.getElementById("icloudSyncBadge");
-    if (badge) badge.textContent = "iCloud 직장 캘린더 불러오는 중...";
+    if (badge) badge.textContent = "iCloud 직장 캘린더 실시간 연결 중...";
+    try {
+      const apiUrl = `${ICLOUD_API_BASE}/events?pin=${encodeURIComponent(state.pin || "7972")}&t=${Date.now()}`;
+      const res = await fetch(apiUrl, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const doc = await res.json();
+      if (!doc.ok || !Array.isArray(doc.events)) throw new Error("응답 형식 오류");
+      icloudEvents = doc.events;
+      icloudMeta = { updatedAt: doc.updatedAt || "", count: icloudEvents.length, error: "" };
+      if (badge) {
+        badge.textContent = `iCloud 직장 캘린더 양방향 연동됨 · 실시간 ${icloudMeta.updatedAt} (총 ${icloudMeta.count}건)`;
+      }
+      renderCalendar();
+      renderTodayGuests();
+      if (showToast) alert(`iCloud 직장 캘린더 실시간 일정 ${icloudMeta.count}건을 불러왔습니다.`);
+      return;
+    } catch (apiErr) {
+      console.warn("실시간 브릿지 연결 실패, 암호화 백업으로 폴백합니다:", apiErr);
+    }
+
     try {
       const res = await fetch("icloud-events.enc.json?t=" + Date.now(), { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -134,11 +154,11 @@
       icloudEvents = Array.isArray(events) ? events : [];
       icloudMeta = { updatedAt: doc.updatedAt || "", count: icloudEvents.length, error: "" };
       if (badge) {
-        badge.textContent = `iCloud 직장 캘린더 연동됨 · 동기화 ${icloudMeta.updatedAt} (총 ${icloudMeta.count}건)`;
+        badge.textContent = `iCloud 직장 캘린더 백업 연동 · ${icloudMeta.updatedAt} (총 ${icloudMeta.count}건)`;
       }
       renderCalendar();
       renderTodayGuests();
-      if (showToast) alert(`iCloud 직장 캘린더 최신 일정 ${icloudMeta.count}건을 불러왔습니다.`);
+      if (showToast) alert(`iCloud 직장 캘린더 일정 ${icloudMeta.count}건을 불러왔습니다.`);
     } catch (err) {
       console.warn("iCloud 캘린더 로드 실패:", err);
       icloudMeta.error = err.message || "로드 실패";
@@ -399,9 +419,12 @@
         출처: iCloud 「직장」 캘린더
       </p>
       ${ev.desc ? `<div style="background:#faf8f5; border:1px solid var(--line); padding:10px; border-radius:8px; font-size:13px; margin-bottom:14px;">${escapeHtml(ev.desc)}</div>` : ""}
-      <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
-        <button class="btn btn-outline" onclick="closeEventModal()">닫기</button>
-        ${actionBtn}
+      <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:space-between; align-items:center;">
+        <button class="btn btn-sm btn-danger" onclick="deleteICloudEvent('${escapeHtml(ev.id)}')">🗑 iCloud 일정 삭제</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-outline" onclick="closeEventModal()">닫기</button>
+          ${actionBtn}
+        </div>
       </div>
     `;
     document.getElementById("eventDetailModal").classList.add("open");
@@ -432,6 +455,24 @@
     switchView("chart");
   };
 
+  window.deleteICloudEvent = async function (evId) {
+    if (!confirm("이 일정을 iCloud 「직장」 캘린더에서 실제로 삭제할까요?")) return;
+    try {
+      const res = await fetch(
+        `${ICLOUD_API_BASE}/events/${encodeURIComponent(evId)}?pin=${encodeURIComponent(state.pin || "7972")}`,
+        { method: "DELETE" }
+      );
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      icloudEvents = icloudEvents.filter((e) => e.id !== evId);
+      closeEventModal();
+      renderTodayGuests();
+      renderCalendar();
+      alert("iCloud 「직장」 캘린더에서 삭제되었습니다.");
+    } catch (err) {
+      alert("iCloud 삭제 실패: " + (err.message || err));
+    }
+  };
+
   window.toggleBookingStatus = function (id) {
     const b = state.bookings.find((x) => x.id === id);
     if (!b) return;
@@ -458,20 +499,70 @@
   window.closeBookingModal = function () {
     document.getElementById("bookingModal").classList.remove("open");
   };
-  window.saveBooking = function () {
+  window.saveBooking = async function () {
     const name = document.getElementById("bkName").value.trim();
     const title = document.getElementById("bkTitle").value.trim() || "맞춤 상담";
     const date = document.getElementById("bkDate").value;
     const hour = Number(document.getElementById("bkHour").value);
+    const min = document.getElementById("bkMin") ? document.getElementById("bkMin").value : "00";
+    const dur = document.getElementById("bkDur") ? Number(document.getElementById("bkDur").value) : 60;
     const staff = document.getElementById("bkStaff").value;
     if (!name) {
       alert("고객명을 입력해 주세요.");
       return;
     }
-    state.bookings.push({ id: Date.now(), date, hour, name, title, staff, status: "예약" });
-    saveState();
-    closeBookingModal();
-    renderCalendar();
+
+    const startTime = `${String(hour).padStart(2, "0")}:${min}`;
+    const fullTitle = `${name} ${title}`.trim();
+    const btn = document.getElementById("bkSaveBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "iCloud 저장 중..."; }
+
+    try {
+      const res = await fetch(`${ICLOUD_API_BASE}/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pin: state.pin || "7972",
+          date,
+          startTime,
+          durationMin: dur,
+          title: fullTitle,
+          desc: `담당: ${staff}`
+        })
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      const endMinTotal = hour * 60 + Number(min) + dur;
+      const endH = String(Math.floor(endMinTotal / 60) % 24).padStart(2, "0");
+      const endM = String(endMinTotal % 60).padStart(2, "0");
+      icloudEvents.push({
+        id: data.uid,
+        date,
+        startTime,
+        endTime: `${endH}:${endM}`,
+        hour,
+        minute: Number(min),
+        durationMin: dur,
+        allDay: false,
+        title: fullTitle,
+        desc: `담당: ${staff}`,
+        source: "icloud"
+      });
+      closeBookingModal();
+      renderTodayGuests();
+      renderCalendar();
+      setTimeout(() => syncICloudEvents(false), 1200);
+    } catch (err) {
+      console.warn("iCloud 등록 실패, 로컬로 저장합니다:", err);
+      state.bookings.push({ id: Date.now(), date, hour, name, title, staff, status: "예약" });
+      saveState();
+      closeBookingModal();
+      renderTodayGuests();
+      renderCalendar();
+      alert("iCloud 연결 오류로 로컬에만 임시 저장되었습니다: " + (err.message || err));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "iCloud에 바로 저장"; }
+    }
   };
 
   // ================= 페이스 · 바디 2탭 터치 도안 (Nano Banana 이미지 배경) =================
