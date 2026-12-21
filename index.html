@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=2.1.1" />
+  <link rel="stylesheet" href="app.css?v=2.2" />
 </head>
 <body>
   <!-- ================= 로그인 잠금 화면 ================= -->
@@ -29,14 +29,15 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v2.1</span>
+            <span>CLOUD EDITION v2.2</span>
           </div>
         </div>
         <nav class="side-nav">
-          <button class="side-btn active" data-view="calendar" onclick="switchView('calendar')">📅 주간 예약 캘린더</button>
+          <button class="side-btn active" data-view="calendar" onclick="switchView('calendar')">📅 예약 · 오늘</button>
+          <button class="side-btn" data-view="portfolio" onclick="switchView('portfolio')">🖼 상담 포트폴리오</button>
           <button class="side-btn" data-view="consent" onclick="switchView('consent')">✍️ 전자 동의서</button>
           <button class="side-btn" data-view="chart" onclick="switchView('chart')">👤 고객 차트</button>
-          <button class="side-btn" data-view="settings" onclick="switchView('settings')">⚙️ 설정</button>
+          <button class="side-btn" data-view="settings" onclick="switchView('settings')">📊 매출 · 설정</button>
         </nav>
       </div>
       <div class="side-foot">
@@ -46,8 +47,10 @@
     </aside>
 
     <main class="main-area">
-      <!-- 1. 주간 예약 캘린더 (iCloud 직장 캘린더 실시간 연동) -->
+      <!-- 1. 오늘의 손님 + 주간 예약 캘린더 -->
       <section id="view-calendar" class="tab-view active">
+        <div id="todayGuestsBox" class="card" style="margin-bottom:18px;"></div>
+
         <div class="page-head">
           <div>
             <h2>주간 예약 캘린더</h2>
@@ -67,7 +70,31 @@
         </div>
       </section>
 
-      <!-- 2. 전자 시술동의서 (페이스 · 바디 2탭 나노바나나3 도안) -->
+      <!-- 2. 상담 포트폴리오 (시술별 · 기계별 전후사진 뷰어) -->
+      <section id="view-portfolio" class="tab-view">
+        <div class="page-head">
+          <div>
+            <h2>상담 포트폴리오 (시술별 · 기계별 전후사진)</h2>
+            <p style="font-size:12px; color:var(--muted);">손님과 상담할 때 터치하면 전체화면으로 크게 보여줄 수 있습니다.</p>
+          </div>
+          <button class="btn" onclick="openPfAddModal()">+ 새 상담 사진 추가</button>
+        </div>
+
+        <div class="card" style="padding:14px 16px;">
+          <div style="margin-bottom:10px;">
+            <span style="font-size:12px; font-weight:700; color:var(--taupe-dark); display:block; margin-bottom:6px;">부위 · 시술별</span>
+            <div id="pfCatChips" class="menu-cats"></div>
+          </div>
+          <div>
+            <span style="font-size:12px; font-weight:700; color:var(--taupe-dark); display:block; margin-bottom:6px;">기계 · 장비별</span>
+            <div id="pfDevChips" class="menu-cats" style="margin-bottom:0;"></div>
+          </div>
+        </div>
+
+        <div id="pfGrid" class="pf-grid"></div>
+      </section>
+
+      <!-- 3. 전자 시술동의서 (페이스 · 바디 2탭 나노바나나 도안) -->
       <section id="view-consent" class="tab-view">
         <div class="page-head">
           <h2>전자 시술동의서 (페이스 · 바디 도안)</h2>
@@ -88,7 +115,6 @@
             <div class="chips" data-group="visit_path" data-mode="single"></div>
           </div>
 
-          <!-- 페이스 + 바디(앞·뒤) 터치 도안 -->
           <div class="card">
             <h3 style="margin-bottom:6px;">2. 시술 부위 터치 표시 (페이스 · 바디)</h3>
             <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
@@ -99,7 +125,7 @@
               <button type="button" class="d-tab" data-diag="body" onclick="switchDiagram('body')">바디 (앞·뒤)</button>
             </div>
             <div class="diagram-stage" id="diagramStage">
-              <img id="diagBgImg" src="assets/diagram_face.png?v=2.1.1" alt="시술 부위 도안" />
+              <img id="diagBgImg" src="assets/diagram_face.png?v=2.2" alt="시술 부위 도안" />
               <canvas id="diagramCanvas" width="360" height="480"></canvas>
             </div>
             <div class="diagram-tools">
@@ -156,7 +182,7 @@
         </form>
       </section>
 
-      <!-- 3. 고객 차트 · 자유 결제/이력 · 사진첩 통합 -->
+      <!-- 4. 고객 차트 · 자유 결제/이력 · 사진첩 통합 -->
       <section id="view-chart" class="tab-view">
         <div class="page-head">
           <h2>고객 차트 · 관리/결제 · 사진첩</h2>
@@ -175,9 +201,12 @@
         </div>
       </section>
 
-      <!-- 4. 설정 · 백업 · iCloud 연동 -->
+      <!-- 5. 일/월 매출 정산판 · 재방문 알림 · 설정 -->
       <section id="view-settings" class="tab-view">
-        <div class="page-head"><h2>설정 · 백업 · iCloud 연동</h2></div>
+        <div class="page-head"><h2>일/월 매출 정산 · 재방문 알림 · 설정</h2></div>
+        <div id="salesSummaryBox" class="card"></div>
+        <div id="followupBox" class="card"></div>
+
         <div class="card">
           <h3 style="margin-bottom:10px;">관리자 비밀번호(PIN) 변경</h3>
           <div style="display:flex; gap:8px; max-width:340px;">
@@ -204,12 +233,13 @@
       </section>
     </main>
 
-    <!-- 모바일 하단 4탭 바 -->
+    <!-- 모바일 하단 5탭 바 -->
     <nav class="mobile-nav">
-      <button class="active" data-view="calendar" onclick="switchView('calendar')"><span>📅</span>예약</button>
+      <button class="active" data-view="calendar" onclick="switchView('calendar')"><span>📅</span>예약·오늘</button>
+      <button data-view="portfolio" onclick="switchView('portfolio')"><span>🖼</span>상담사진</button>
       <button data-view="consent" onclick="switchView('consent')"><span>✍️</span>동의서</button>
       <button data-view="chart" onclick="switchView('chart')"><span>👤</span>차트</button>
-      <button data-view="settings" onclick="switchView('settings')"><span>⚙️</span>설정</button>
+      <button data-view="settings" onclick="switchView('settings')"><span>📊</span>매출·설정</button>
     </nav>
   </div>
 
@@ -256,7 +286,48 @@
     </div>
   </div>
 
-  <script src="menu-data.js?v=2.1.1"></script>
-  <script src="app.js?v=2.1.1"></script>
+  <!-- 상담 포트폴리오 전체화면 뷰어 모달 -->
+  <div id="pfViewerModal" class="modal-bg" onclick="if(event.target===this) closePfViewer()">
+    <div class="modal-panel pf-viewer-panel" id="pfViewerBody"></div>
+  </div>
+
+  <!-- 상담 포트폴리오 새 사진 추가 모달 -->
+  <div id="pfAddModal" class="modal-bg" onclick="if(event.target===this) closePfAddModal()">
+    <div class="modal-panel">
+      <h3 style="margin-bottom:14px;">새 상담 전후사진 추가</h3>
+      <div class="field"><label>제목 *</label><input type="text" id="pfNewTitle" placeholder="예: 이중턱 + 턱선 리프팅 3회" /></div>
+      <div class="grid-2">
+        <div class="field">
+          <label>부위 · 시술별</label>
+          <select id="pfNewCat">
+            <option value="이중턱·턱선">이중턱·턱선</option>
+            <option value="리프팅·윤곽">리프팅·윤곽</option>
+            <option value="모공·피부결">모공·피부결</option>
+            <option value="바디·슬림">바디·슬림</option>
+            <option value="눈매·스페셜">눈매·스페셜</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>기계 · 장비별</label>
+          <select id="pfNewDev">
+            <option value="티리온X 온다">티리온X 온다</option>
+            <option value="엑스터">엑스터</option>
+            <option value="셀룩스">셀룩스</option>
+            <option value="하이드론에어">하이드론에어</option>
+            <option value="플라즈마">플라즈마</option>
+          </select>
+        </div>
+      </div>
+      <div class="field"><label>상담 설명</label><input type="text" id="pfNewNote" placeholder="예: 10만줄 + 턱선 집중 케어 2주 경과" /></div>
+      <div class="field"><label>사진 선택 *</label><input type="file" id="pfNewFile" accept="image/*" /></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button class="btn btn-outline" onclick="closePfAddModal()">취소</button>
+        <button class="btn" onclick="saveNewPortfolio()">포트폴리오 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="menu-data.js?v=2.2"></script>
+  <script src="app.js?v=2.2"></script>
 </body>
 </html>

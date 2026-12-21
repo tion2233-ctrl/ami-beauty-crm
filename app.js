@@ -137,6 +137,7 @@
         badge.textContent = `iCloud 직장 캘린더 연동됨 · 동기화 ${icloudMeta.updatedAt} (총 ${icloudMeta.count}건)`;
       }
       renderCalendar();
+      renderTodayGuests();
       if (showToast) alert(`iCloud 직장 캘린더 최신 일정 ${icloudMeta.count}건을 불러왔습니다.`);
     } catch (err) {
       console.warn("iCloud 캘린더 로드 실패:", err);
@@ -145,6 +146,7 @@
         badge.textContent = `iCloud 연동 대기 (${icloudMeta.error}) · 로컬 예약만 표시`;
       }
       renderCalendar();
+      renderTodayGuests();
     }
   };
 
@@ -282,8 +284,10 @@
     document.querySelectorAll(".side-btn, .mobile-nav button").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-view") === name);
     });
-    if (name === "calendar") renderCalendar();
+    if (name === "calendar") { renderTodayGuests(); renderCalendar(); }
+    if (name === "portfolio") renderPortfolioView();
     if (name === "chart") renderChartView();
+    if (name === "settings") renderSalesAndFollowup();
   };
 
   // ================= 주간 예약 캘린더 (일~토 7일, iCloud 직장 캘린더) =================
@@ -863,7 +867,10 @@
         <img src="${b.url}" alt="${escapeHtml(b.prog)}" style="width:100%; border-radius:8px; margin-bottom:8px;" />
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <span style="font-size:12px; color:var(--muted);"><b>${escapeHtml(b.prog)}</b> (${b.date})</span>
-          <a class="btn btn-sm" href="${b.url}" download="amibeauty_${escapeHtml(c.name)}_BA.jpg">이미지 저장</a>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-kakao" onclick="shareBACard(${c.id}, ${b.id})">💬 카톡으로 보내기</button>
+            <a class="btn btn-sm btn-outline" href="${b.url}" download="amibeauty_${escapeHtml(c.name)}_BA.jpg">이미지 저장</a>
+          </div>
         </div>
       </div>`
       )
@@ -1246,6 +1253,351 @@
     renderCustomerDetail();
   };
 
+  // ================= 무료 2초 카톡 공유 (Web Share API + PC 폴백) =================
+  window.shareBACard = async function (cid, cardId) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const card = (c.ba_cards || []).find((b) => b.id === cardId);
+    if (!card) return;
+    try {
+      const parts = card.url.split(",");
+      const bin = atob(parts[1]);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const blob = new Blob([arr], { type: "image/jpeg" });
+      const fileName = `amibeauty_${c.name}_비교사진.jpg`;
+      const file = new File([blob], fileName, { type: "image/jpeg" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: "아미뷰티 전후 비교사진",
+          text: `${c.name}님 오늘 케어 전후 비교사진입니다 :)`
+        });
+        return;
+      }
+      // PC 등 Web Share 미지원 환경: 자동 다운로드 + 안내
+      const a = document.createElement("a");
+      a.href = card.url;
+      a.download = fileName;
+      a.click();
+      alert("PC에서는 이미지가 다운로드되었습니다.\n카카오톡 PC 창에 그대로 끌어다 놓으시면 바로 전송됩니다.");
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      alert("공유 중 오류가 발생했습니다: " + (err.message || err));
+    }
+  };
+
+  // ================= 오늘의 손님 원클릭 대시보드 =================
+  function findOrCreateCustomerByTitle(fullTitle) {
+    const guessed = guessNameFromTitle(fullTitle) || fullTitle;
+    let cust = state.customers.find(
+      (c) => guessed && (c.name === guessed || fullTitle.includes(c.name))
+    );
+    if (!cust) {
+      cust = normalizeCustomer({
+        id: Date.now(),
+        name: guessed,
+        phone: "연락처 미등록",
+        memo: `예약 메모: ${fullTitle}`
+      });
+      state.customers.unshift(cust);
+      saveState();
+    }
+    return cust;
+  }
+
+  window.quickActionToday = function (fullTitle, action) {
+    const guessed = guessNameFromTitle(fullTitle) || fullTitle;
+    if (action === "consent") {
+      document.getElementById("cName").value = guessed;
+      switchView("consent");
+      return;
+    }
+    const cust = findOrCreateCustomerByTitle(fullTitle);
+    selectedCustId = cust.id;
+    switchView("chart");
+    if (action === "photo") {
+      setTimeout(() => {
+        const el = document.querySelector(".upload-before");
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 150);
+    }
+  };
+
+  function renderTodayGuests() {
+    const box = document.getElementById("todayGuestsBox");
+    if (!box) return;
+    const today = todayISO(0);
+    const icToday = icloudEvents
+      .filter((e) => e.date === today)
+      .map((e) => ({ time: e.allDay ? "종일" : e.startTime, title: e.title, sub: "iCloud 직장" }));
+    const locToday = (state.bookings || [])
+      .filter((b) => b.date === today)
+      .map((b) => ({ time: `${String(b.hour).padStart(2, "0")}:00`, title: `${b.name} ${b.title}`, sub: b.staff }));
+    const list = [...icToday, ...locToday].sort((a, b) => a.time.localeCompare(b.time));
+
+    const cardsHtml = list
+      .map(
+        (g) => `
+      <div class="today-card">
+        <div>
+          <span style="font-size:11px; color:#b52b4f; font-weight:700;">${escapeHtml(g.time)} · ${escapeHtml(g.sub)}</span>
+          <b style="display:block; font-size:15px; color:var(--taupe-dark); margin-top:2px;">${escapeHtml(g.title)}</b>
+        </div>
+        <div class="today-actions">
+          <button type="button" class="btn btn-sm btn-outline" onclick="quickActionToday('${escapeHtml(g.title)}', 'consent')">✍️ 동의서</button>
+          <button type="button" class="btn btn-sm" onclick="quickActionToday('${escapeHtml(g.title)}', 'chart')">👤 차트·결제</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="quickActionToday('${escapeHtml(g.title)}', 'photo')">📷 사진</button>
+        </div>
+      </div>`
+      )
+      .join("");
+
+    box.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <h3 style="font-size:17px; color:var(--taupe-dark);">☀️ 오늘의 손님 (${today} · ${list.length}명)</h3>
+        <span style="font-size:12px; color:var(--muted);">이름 옆 버튼을 누르면 동의서·차트·사진으로 바로 이동합니다</span>
+      </div>
+      ${list.length ? `<div class="today-list">${cardsHtml}</div>` : '<p style="font-size:13px; color:var(--muted); margin-top:10px;">오늘 등록된 예약이 없습니다.</p>'}
+    `;
+  }
+
+  // ================= 상담 포트폴리오 (시술별 · 기계별 전후사진) =================
+  const DEFAULT_PORTFOLIO = [
+    { id: "pf1", title: "이중턱 · 턱선 V라인 집중", cat: "이중턱·턱선", dev: "티리온X 온다", img: "assets/portfolio/ai_front_lower.jpg", note: "AI 68점 정밀 정렬 · 하관 이중턱 라인 변화 비교" },
+    { id: "pf2", title: "정면 얼굴 전체 윤곽 리프팅", cat: "리프팅·윤곽", dev: "티리온X 온다", img: "assets/portfolio/ai_front_full.jpg", note: "정면 눈높이·턱선 비율 자동 정렬 전후 비교" },
+    { id: "pf3", title: "좌45도 턱선 · 심부볼 라인", cat: "이중턱·턱선", dev: "티리온X 온다", img: "assets/portfolio/ai_left45.jpg", note: "좌측 45도 턱선 경계 및 볼처짐 개선 비교" },
+    { id: "pf4", title: "우45도 윤곽 · 탄력 리프팅", cat: "리프팅·윤곽", dev: "티리온X 온다", img: "assets/portfolio/ai_right45.jpg", note: "우측 45도 하관 리프팅 라인 비교" },
+    { id: "pf5", title: "윤곽 · 피부결 토탈 케어 1", cat: "리프팅·윤곽", dev: "엑스터", img: "assets/portfolio/ba_01.jpg", note: "피부 탄력 및 윤곽 라인 맞춤 관리 사례" },
+    { id: "pf6", title: "모공 · 광채 피부결 개선 2", cat: "모공·피부결", dev: "셀룩스", img: "assets/portfolio/ba_02.jpg", note: "모공 타이트닝 및 맑은 피부톤 관리 사례" },
+    { id: "pf7", title: "이중턱 · 턱선 슬림 케어 3", cat: "이중턱·턱선", dev: "티리온X 온다", img: "assets/portfolio/ba_03.jpg", note: "고주파·초음파 복합 턱선 집중 케어" },
+    { id: "pf8", title: "수분 · 진정 물광 케어 4", cat: "모공·피부결", dev: "하이드론에어", img: "assets/portfolio/ba_04.jpg", note: "건조·홍조 피부 진정 및 수분 채움 관리" },
+    { id: "pf9", title: "바디 라인 · 탄력 슬림 5", cat: "바디·슬림", dev: "티리온X 온다", img: "assets/portfolio/ba_05.jpg", note: "바디 국소 부위 슬림 및 탄력 집중 케어" },
+    { id: "pf10", title: "눈매 · 스페셜 포인트 케어 6", cat: "눈매·스페셜", dev: "플라즈마", img: "assets/portfolio/ba_06.jpg", note: "국소 부위 집중 플라즈마 스페셜 케어" }
+  ];
+  let pfCatFilter = "전체";
+  let pfDevFilter = "전체";
+  let pfFilteredIds = [];
+  let pfViewerIndex = 0;
+
+  function getAllPortfolio() {
+    return [...(state.portfolio || []), ...DEFAULT_PORTFOLIO];
+  }
+
+  window.renderPortfolioView = function () {
+    const cats = ["전체", "이중턱·턱선", "리프팅·윤곽", "모공·피부결", "바디·슬림", "눈매·스페셜"];
+    const devs = ["전체", "티리온X 온다", "엑스터", "셀룩스", "하이드론에어", "플라즈마"];
+
+    document.getElementById("pfCatChips").innerHTML = cats
+      .map((c) => `<button type="button" class="m-cat-btn ${pfCatFilter === c ? "active" : ""}" onclick="setPfFilter('cat', '${c}')">${c}</button>`)
+      .join("");
+    document.getElementById("pfDevChips").innerHTML = devs
+      .map((d) => `<button type="button" class="m-cat-btn ${pfDevFilter === d ? "active" : ""}" onclick="setPfFilter('dev', '${d}')">${d}</button>`)
+      .join("");
+
+    const list = getAllPortfolio().filter(
+      (item) => (pfCatFilter === "전체" || item.cat === pfCatFilter) && (pfDevFilter === "전체" || item.dev === pfDevFilter)
+    );
+    pfFilteredIds = list.map((x) => x.id);
+
+    document.getElementById("pfGrid").innerHTML =
+      list
+        .map(
+          (item) => `
+      <div class="pf-card" onclick="openPfViewer('${item.id}')">
+        <img src="${item.img}" alt="${escapeHtml(item.title)}" />
+        <div class="pf-card-body">
+          <div class="pf-tags">
+            <span class="pf-tag">${escapeHtml(item.cat)}</span>
+            <span class="pf-tag" style="background:#fdf0f3; color:#b52b4f;">${escapeHtml(item.dev)}</span>
+          </div>
+          <b>${escapeHtml(item.title)}</b>
+          <span style="font-size:12px; color:var(--muted);">${escapeHtml(item.note)}</span>
+        </div>
+      </div>`
+        )
+        .join("") || '<div class="card" style="grid-column:1/-1; text-align:center; color:var(--muted);">선택한 조건의 상담 사진이 없습니다.</div>';
+  };
+
+  window.setPfFilter = function (kind, val) {
+    if (kind === "cat") pfCatFilter = val;
+    if (kind === "dev") pfDevFilter = val;
+    renderPortfolioView();
+  };
+
+  window.openPfViewer = function (id) {
+    const idx = pfFilteredIds.indexOf(id);
+    pfViewerIndex = idx >= 0 ? idx : 0;
+    renderPfViewerModal();
+    document.getElementById("pfViewerModal").classList.add("open");
+  };
+
+  function renderPfViewerModal() {
+    const all = getAllPortfolio();
+    const id = pfFilteredIds[pfViewerIndex];
+    const item = all.find((x) => x.id === id) || all[0];
+    if (!item) return;
+    const isCustom = String(item.id).startsWith("custom_");
+    document.getElementById("pfViewerBody").innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+        <div>
+          <span class="pf-tag">${escapeHtml(item.cat)}</span>
+          <span class="pf-tag" style="background:#fdf0f3; color:#b52b4f;">${escapeHtml(item.dev)}</span>
+        </div>
+        <div style="display:flex; gap:6px;">
+          ${isCustom ? `<button type="button" class="btn btn-sm btn-danger" onclick="deleteCustomPortfolio('${item.id}')">삭제</button>` : ""}
+          <button type="button" class="btn btn-sm btn-outline" onclick="closePfViewer()">닫기</button>
+        </div>
+      </div>
+      <img src="${item.img}" alt="${escapeHtml(item.title)}" style="width:100%; max-height:62vh; object-fit:contain; border-radius:10px; background:#1c1917; margin-bottom:12px;" />
+      <h3 style="font-size:18px; color:var(--taupe-dark); margin-bottom:4px;">${escapeHtml(item.title)}</h3>
+      <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">${escapeHtml(item.note)}</p>
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <button type="button" class="btn btn-outline" onclick="stepPfViewer(-1)">◀ 이전 사진</button>
+        <span style="font-size:12px; color:var(--muted);">${pfViewerIndex + 1} / ${pfFilteredIds.length}</span>
+        <button type="button" class="btn btn-outline" onclick="stepPfViewer(1)">다음 사진 ▶</button>
+      </div>
+    `;
+  }
+
+  window.stepPfViewer = function (dir) {
+    if (!pfFilteredIds.length) return;
+    pfViewerIndex = (pfViewerIndex + dir + pfFilteredIds.length) % pfFilteredIds.length;
+    renderPfViewerModal();
+  };
+
+  window.closePfViewer = function () {
+    document.getElementById("pfViewerModal").classList.remove("open");
+  };
+
+  window.openPfAddModal = function () {
+    document.getElementById("pfNewTitle").value = "";
+    document.getElementById("pfNewNote").value = "";
+    document.getElementById("pfNewFile").value = "";
+    document.getElementById("pfAddModal").classList.add("open");
+  };
+  window.closePfAddModal = function () {
+    document.getElementById("pfAddModal").classList.remove("open");
+  };
+
+  window.saveNewPortfolio = async function () {
+    const title = document.getElementById("pfNewTitle").value.trim();
+    const cat = document.getElementById("pfNewCat").value;
+    const dev = document.getElementById("pfNewDev").value;
+    const note = document.getElementById("pfNewNote").value.trim() || `${cat} · ${dev} 상담 사례`;
+    const file = document.getElementById("pfNewFile").files[0];
+    if (!title || !file) {
+      alert("제목과 사진을 선택해 주세요.");
+      return;
+    }
+    const imgData = await compressPhotoFile(file, 1000, 0.82);
+    state.portfolio = state.portfolio || [];
+    state.portfolio.unshift({ id: "custom_" + Date.now(), title, cat, dev, img: imgData, note });
+    if (!saveState()) {
+      state.portfolio.shift();
+      return;
+    }
+    closePfAddModal();
+    renderPortfolioView();
+  };
+
+  window.deleteCustomPortfolio = function (id) {
+    state.portfolio = (state.portfolio || []).filter((x) => x.id !== id);
+    saveState();
+    closePfViewer();
+    renderPortfolioView();
+  };
+
+  // ================= 일/월 매출 정산판 · 재방문 알림 =================
+  function renderSalesAndFollowup() {
+    const sBox = document.getElementById("salesSummaryBox");
+    const fBox = document.getElementById("followupBox");
+    if (!sBox || !fBox) return;
+
+    const today = todayISO(0);
+    const ym = today.slice(0, 7);
+    let todayTotal = 0;
+    let monthTotal = 0;
+    let allTotal = 0;
+    const byMethod = { "카드(NPC-1000)": 0, "네이버페이": 0, "계좌이체": 0, "현금": 0 };
+    const byStaff = {};
+
+    const todayMs = parseLocalISO(today).getTime();
+    const followups = [];
+
+    state.customers.forEach((c) => {
+      let lastDate = "";
+      (c.visits || []).forEach((v) => {
+        const amt = Number(v.amount) || 0;
+        allTotal += amt;
+        if (v.date === today) todayTotal += amt;
+        if ((v.date || "").startsWith(ym)) {
+          monthTotal += amt;
+          if (Object.prototype.hasOwnProperty.call(byMethod, v.method)) {
+            byMethod[v.method] += amt;
+          }
+          const st = v.staff || "미지정";
+          byStaff[st] = (byStaff[st] || 0) + 1;
+        }
+        if (v.date && v.date > lastDate) lastDate = v.date;
+      });
+
+      const rem = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
+      const daysDiff = lastDate ? Math.floor((todayMs - parseLocalISO(lastDate).getTime()) / 86400000) : 0;
+      if (rem === 1 || (lastDate && daysDiff >= 14)) {
+        const reason = rem === 1 ? "잔여 회원권 1회" : `마지막 방문 ${daysDiff}일 경과`;
+        followups.push({ name: c.name, phone: c.phone, reason, id: c.id });
+      }
+    });
+
+    const methodHtml = Object.entries(byMethod)
+      .map(([k, v]) => `<div class="stat-box"><span>${escapeHtml(k)}</span><b>${v.toLocaleString()}원</b></div>`)
+      .join("");
+    const staffTxt = Object.entries(byStaff)
+      .map(([k, v]) => `${escapeHtml(k)} <b>${v}건</b>`)
+      .join(" · ") || "이번 달 기록 없음";
+
+    sBox.innerHTML = `
+      <h3 style="margin-bottom:12px;">📊 일 · 월 매출 정산판 (${ym} 기준)</h3>
+      <div class="stat-row">
+        <div class="stat-box"><span>오늘 매출 (${today})</span><b>${todayTotal.toLocaleString()}원</b></div>
+        <div class="stat-box"><span>이번 달 총매출</span><b>${monthTotal.toLocaleString()}원</b></div>
+        <div class="stat-box"><span>전체 누적 매출</span><b>${allTotal.toLocaleString()}원</b></div>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        ${methodHtml}
+      </div>
+      <div style="font-size:13px; color:var(--muted);">이번 달 원장님별 시술 건수: ${staffTxt}</div>
+    `;
+
+    const fHtml = followups
+      .map(
+        (f) => `
+      <div class="visit-row">
+        <div><b>${escapeHtml(f.name)}</b> (${escapeHtml(f.phone)}) <span class="badge b-no" style="margin-left:6px;">${escapeHtml(f.reason)}</span></div>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-sm btn-outline" onclick="copyFollowupMsg('${escapeHtml(f.name)}')">멘트 복사</button>
+          <button type="button" class="btn btn-sm" onclick="jumpToCustomer(${f.id})">차트</button>
+        </div>
+      </div>`
+      )
+      .join("");
+
+    fBox.innerHTML = `
+      <h3 style="margin-bottom:10px;">🔔 연락할 손님 (재방문 · 잔여 1회 알림)</h3>
+      ${fHtml || '<p style="font-size:13px; color:var(--muted);">현재 재방문 안내 대상 고객이 없습니다.</p>'}
+    `;
+  }
+
+  window.copyFollowupMsg = function (name) {
+    const msg = `안녕하세요 ${name}님, 아미뷰티센터입니다 :) 지난번 관리 후 컨디션은 어떠신가요? 편하신 시간에 들러주시면 상태 체크 도와드릴게요!`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(msg).then(() => alert("재방문 안내 멘트가 복사되었습니다:\n\n" + msg));
+    } else {
+      alert(msg);
+    }
+  };
+
   // ================= 설정 · 백업 =================
   window.changePin = function () {
     const np = document.getElementById("newPinInput").value.trim();
@@ -1286,8 +1638,11 @@
   };
 
   function renderAll() {
+    renderTodayGuests();
     renderCalendar();
+    renderPortfolioView();
     renderChartView();
+    renderSalesAndFollowup();
     setDiagramMode("dot");
   }
 })();

@@ -120,6 +120,29 @@ button, input, select, textarea { font-family: inherit; }
 .btn-sm { padding: 6px 12px; font-size: 12px; }
 .btn-outline { background: #fff; color: var(--taupe-dark); border: 1px solid var(--taupe); }
 .btn-danger { background: #fff; color: #a12f2f; border: 1px solid #dcb3b3; }
+.btn-kakao { background: #fee500; color: #3c1e1e; border: 1px solid #e6cf00; }
+.btn-kakao:hover { background: #f2da00; }
+
+/* ================= TODAY GUESTS & PORTFOLIO ================= */
+.today-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; margin-top: 10px; }
+.today-card {
+  background: #faf8f5; border: 1px solid var(--line); border-left: 4px solid var(--pink-border);
+  border-radius: 10px; padding: 11px 13px; display: flex; flex-direction: column; gap: 8px;
+}
+.today-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.pf-card {
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.pf-card:hover { transform: translateY(-2px); border-color: var(--taupe); }
+.pf-card img { width: 100%; height: 210px; object-fit: cover; display: block; background: #faf8f5; }
+.pf-card-body { padding: 12px; }
+.pf-card-body b { display: block; font-size: 14px; color: var(--taupe-dark); margin-bottom: 4px; }
+.pf-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; }
+.pf-tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #f3ede5; color: var(--taupe-dark); font-weight: 700; }
+.pf-viewer-panel { width: 820px; max-width: 96vw; max-height: 92vh; overflow-y: auto; }
 
 /* ================= WEEKLY CALENDAR (iCloud 직장 스타일) ================= */
 .cal-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
@@ -241,7 +264,7 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   left: 0; right: 0; bottom: 0;
   z-index: 120;
   background: #2f2825;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   height: 60px;
   border-top: 1px solid rgba(255,255,255,0.12);
 }
