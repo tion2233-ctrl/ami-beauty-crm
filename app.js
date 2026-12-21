@@ -245,19 +245,80 @@
     };
   }
 
+  let cloudSyncTimer = null;
+  function setCloudBadge(txt) {
+    const el = document.getElementById("cloudSyncBadge");
+    if (el) el.textContent = txt;
+  }
+
+  async function uploadMediaToCloud(dataUrl, ext = "jpg") {
+    const res = await fetch(`${ICLOUD_API_BASE}/crm/media`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: state.pin || "7972", dataUrl, ext })
+    });
+    if (!res.ok) throw new Error("미디어 업로드 실패: HTTP " + res.status);
+    const data = await res.json();
+    return `${ICLOUD_API_BASE}${data.url}`;
+  }
+
+  async function pushStateToCloud() {
+    try {
+      setCloudBadge("☁️ 클라우드 저장 중...");
+      const res = await fetch(`${ICLOUD_API_BASE}/crm/state`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: state.pin || "7972", state })
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      setCloudBadge(`☁️ 클라우드 실시간 저장됨 (${data.savedAt || "완료"})`);
+    } catch (e) {
+      console.warn("클라우드 상태 저장 실패:", e);
+      setCloudBadge("⚠️ 클라우드 저장 대기 (네트워크 확인)");
+    }
+  }
+
+  window.loadCloudState = async function (showToast = false) {
+    try {
+      setCloudBadge("☁️ 클라우드 불러오는 중...");
+      const res = await fetch(`${ICLOUD_API_BASE}/crm/state?pin=${encodeURIComponent(state.pin || "7972")}&t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const doc = await res.json();
+      if (doc.ok && doc.state) {
+        state = {
+          ...doc.state,
+          pin: doc.state.pin || state.pin || "7972",
+          bookings: Array.isArray(doc.state.bookings) ? doc.state.bookings : [],
+          customers: (doc.state.customers || []).map(normalizeCustomer),
+          portfolio: Array.isArray(doc.state.portfolio) ? doc.state.portfolio : []
+        };
+        try {
+          localStorage.setItem(STORE_KEY, JSON.stringify(state));
+        } catch (err) {
+          console.warn("로컬 보조 캐시 생략(용량 초과):", err.name || err);
+        }
+        renderAll();
+        setCloudBadge("☁️ 클라우드 실시간 저장됨 (동기화 완료)");
+        if (showToast) alert("클라우드 최신 고객 차트와 사진을 불러왔습니다.");
+      } else {
+        await pushStateToCloud();
+      }
+    } catch (e) {
+      console.warn("클라우드 불러오기 실패:", e);
+      setCloudBadge("⚠️ 클라우드 연결 대기 (오프라인 모드)");
+    }
+  };
+
   function saveState() {
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify(state));
-      return true;
     } catch (e) {
-      console.error("CRM 저장 실패:", e);
-      if (e && (e.name === "QuotaExceededError" || e.code === 22)) {
-        alert("브라우저 저장 공간(약 5MB)이 가득 찼습니다. 오래된 사진이나 비교카드를 몇 장 정리한 뒤 다시 시도해 주세요.");
-      } else {
-        alert("데이터 저장 중 오류가 발생했습니다: " + (e.message || e));
-      }
-      return false;
+      console.warn("로컬 보조 캐시 생략(클라우드 저장 사용):", e.name || e);
     }
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(() => { pushStateToCloud(); }, 150);
+    return true;
   }
 
   // ================= 로그인 =================
@@ -271,6 +332,7 @@
       switchView("calendar");
       renderAll();
       syncICloudEvents(false);
+      loadCloudState(false);
     } else {
       alert("비밀번호가 올바르지 않습니다. (초기 비밀번호: 7972)");
     }
@@ -658,6 +720,7 @@
   function loadImageUrl(src) {
     return new Promise((resolve, reject) => {
       const img = new Image();
+      if (/^https?:\/\//i.test(src)) img.crossOrigin = "anonymous";
       img.onload = () => resolve(img);
       img.onerror = reject;
       img.src = src;
@@ -801,11 +864,12 @@
     const composedDiag = {};
     for (const k of ["face", "body"]) {
       if (diagMarked[k] && diagData[k]) {
-        composedDiag[k] = await composeDiagramWithBg(DIAG_IMG_MAP[k], diagData[k]);
+        const dUrl = await composeDiagramWithBg(DIAG_IMG_MAP[k], diagData[k]);
+        composedDiag[k] = await uploadMediaToCloud(dUrl, "jpg");
       }
     }
     cust.diagrams = { ...(cust.diagrams || {}), ...composedDiag };
-    cust.signature = sigCanvas.toDataURL("image/png");
+    cust.signature = await uploadMediaToCloud(sigCanvas.toDataURL("image/png"), "png");
     selectedCustId = cust.id;
     saveState();
     alert("동의서 저장 및 고객 자동 등록이 완료되었습니다!");
@@ -1242,19 +1306,18 @@
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
     try {
+      setCloudBadge("☁️ 사진 클라우드 업로드 중...");
       const compressedUrl = await compressPhotoFile(file);
-      const newPhoto = { id: Date.now(), tag, date: todayISO(0), url: compressedUrl };
+      const cloudUrl = await uploadMediaToCloud(compressedUrl, "jpg");
+      const newPhoto = { id: Date.now(), tag, date: todayISO(0), url: cloudUrl };
       c.photos = c.photos || [];
       c.photos.unshift(newPhoto);
-      if (!saveState()) {
-        c.photos.shift();
-        return;
-      }
+      saveState();
       if (tag === "BEFORE") pickedBeforeId = newPhoto.id;
       if (tag === "AFTER") pickedAfterId = newPhoto.id;
       renderCustomerDetail();
     } catch (err) {
-      alert("사진 처리 중 오류가 발생했습니다: " + (err.message || err));
+      alert("사진 업로드 중 오류가 발생했습니다: " + (err.message || err));
     }
   };
 
@@ -1334,13 +1397,11 @@
     ctx.font = "18px 'Malgun Gothic', sans-serif";
     ctx.fillText(`${c.name} 님 케어 기록  ·  아미뷰티센터 (053-475-7972)`, 48, 862);
 
-    const cardUrl = cv.toDataURL("image/jpeg", 0.88);
+    const cardDataUrl = cv.toDataURL("image/jpeg", 0.88);
+    const cardCloudUrl = await uploadMediaToCloud(cardDataUrl, "jpg");
     c.ba_cards = c.ba_cards || [];
-    c.ba_cards.unshift({ id: Date.now(), prog, url: cardUrl, date: todayISO(0) });
-    if (!saveState()) {
-      c.ba_cards.shift();
-      return;
-    }
+    c.ba_cards.unshift({ id: Date.now(), prog, url: cardCloudUrl, date: todayISO(0) });
+    saveState();
     renderCustomerDetail();
   };
 
@@ -1351,11 +1412,17 @@
     const card = (c.ba_cards || []).find((b) => b.id === cardId);
     if (!card) return;
     try {
-      const parts = card.url.split(",");
-      const bin = atob(parts[1]);
-      const arr = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-      const blob = new Blob([arr], { type: "image/jpeg" });
+      let blob;
+      if (card.url.startsWith("data:")) {
+        const parts = card.url.split(",");
+        const bin = atob(parts[1]);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        blob = new Blob([arr], { type: "image/jpeg" });
+      } else {
+        const resp = await fetch(card.url);
+        blob = await resp.blob();
+      }
       const fileName = `amibeauty_${c.name}_비교사진.jpg`;
       const file = new File([blob], fileName, { type: "image/jpeg" });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -1582,12 +1649,10 @@
       return;
     }
     const imgData = await compressPhotoFile(file, 1000, 0.82);
+    const cloudImgUrl = await uploadMediaToCloud(imgData, "jpg");
     state.portfolio = state.portfolio || [];
-    state.portfolio.unshift({ id: "custom_" + Date.now(), title, cat, dev, img: imgData, note });
-    if (!saveState()) {
-      state.portfolio.shift();
-      return;
-    }
+    state.portfolio.unshift({ id: "custom_" + Date.now(), title, cat, dev, img: cloudImgUrl, note });
+    saveState();
     closePfAddModal();
     renderPortfolioView();
   };

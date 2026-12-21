@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=2.3" />
+  <link rel="stylesheet" href="app.css?v=2.4" />
 </head>
 <body>
   <!-- ================= 로그인 잠금 화면 ================= -->
@@ -29,7 +29,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v2.3</span>
+            <span>CLOUD EDITION v2.4</span>
           </div>
         </div>
         <nav class="side-nav">
@@ -125,7 +125,7 @@
               <button type="button" class="d-tab" data-diag="body" onclick="switchDiagram('body')">바디 (앞·뒤)</button>
             </div>
             <div class="diagram-stage" id="diagramStage">
-              <img id="diagBgImg" src="assets/diagram_face.png?v=2.3" alt="시술 부위 도안" />
+              <img id="diagBgImg" src="assets/diagram_face.png?v=2.4" alt="시술 부위 도안" />
               <canvas id="diagramCanvas" width="360" height="480"></canvas>
             </div>
             <div class="diagram-tools">
@@ -185,7 +185,11 @@
       <!-- 4. 고객 차트 · 자유 결제/이력 · 사진첩 통합 -->
       <section id="view-chart" class="tab-view">
         <div class="page-head">
-          <h2>고객 차트 · 관리/결제 · 사진첩</h2>
+          <div>
+            <h2>고객 차트 · 관리/결제 · 사진첩</h2>
+            <div id="cloudSyncBadge" class="sync-badge" style="background:#edf7f1; color:#1d6b38; border-color:#b7dfc6;">☁️ 클라우드 저장소 연결 중...</div>
+          </div>
+          <button class="btn btn-outline" onclick="loadCloudState(true)">🔄 동기화</button>
         </div>
         <div class="crm-split">
           <div class="card">
@@ -334,7 +338,7 @@
     </div>
   </div>
 
-  <script src="menu-data.js?v=2.3"></script>
-  <script src="app.js?v=2.3"></script>
+  <script src="menu-data.js?v=2.4"></script>
+  <script src="app.js?v=2.4"></script>
 </body>
 </html>
