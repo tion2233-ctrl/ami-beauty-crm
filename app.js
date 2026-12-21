@@ -1,4 +1,4 @@
-// 아미뷰티 프로급 클라우드 CRM v2.3 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v2.5 핵심 로직
 (function () {
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
@@ -10,6 +10,15 @@
   let weekOffset = 0;
   let selectedCustId = null;
 
+  // 고객 목록 필터 · 페이징 상태 (1,153명+ 대응)
+  let custFilter = "all"; // all | member | vip | recent
+  let custPageSize = 30;
+  let selectedVisitDate = "ALL";
+
+  // 예약 추가/수정 겸용 상태
+  let editingBookingUid = null;
+  let editingBookingHref = "";
+
   // 메뉴판 불러오기 상태
   let menuPickerOpen = false;
   let activeMenuCat = window.AMI_MENU_CATEGORIES[0].key;
@@ -19,6 +28,11 @@
   // 전후 비교 사진 선택 상태
   let pickedBeforeId = null;
   let pickedAfterId = null;
+
+  // 사진 확대 뷰어 상태
+  let photoViewerList = [];
+  let photoViewerIdx = 0;
+  let photoZoomed = false;
 
   let guestMode = false;
 
@@ -37,8 +51,8 @@
   }
 
   function parseLocalISO(iso) {
-    const [y, m, d] = iso.split("-").map(Number);
-    return new Date(y, m - 1, d);
+    const [y, m, d] = (iso || todayISO(0)).split("-").map(Number);
+    return new Date(y, (m || 1) - 1, d || 1);
   }
 
   function escapeHtml(str) {
@@ -47,6 +61,11 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function cleanMethodName(m) {
+    if (!m) return "카드";
+    return String(m).replace(/\(NPC-1000\)/gi, "").trim() || "카드";
   }
 
   // ================= 순수 JS SHA-256 & iCloud 복호화 =================
@@ -139,7 +158,6 @@
         badge.textContent = `iCloud 직장 캘린더 양방향 연동됨 · 실시간 ${icloudMeta.updatedAt} (총 ${icloudMeta.count}건)`;
       }
       renderCalendar();
-      renderTodayGuests();
       if (showToast) alert(`iCloud 직장 캘린더 실시간 일정 ${icloudMeta.count}건을 불러왔습니다.`);
       return;
     } catch (apiErr) {
@@ -157,7 +175,6 @@
         badge.textContent = `iCloud 직장 캘린더 백업 연동 · ${icloudMeta.updatedAt} (총 ${icloudMeta.count}건)`;
       }
       renderCalendar();
-      renderTodayGuests();
       if (showToast) alert(`iCloud 직장 캘린더 일정 ${icloudMeta.count}건을 불러왔습니다.`);
     } catch (err) {
       console.warn("iCloud 캘린더 로드 실패:", err);
@@ -166,19 +183,34 @@
         badge.textContent = `iCloud 연동 대기 (${icloudMeta.error}) · 로컬 예약만 표시`;
       }
       renderCalendar();
-      renderTodayGuests();
     }
   };
 
-  // ================= 상태 저장 & 마이그레이션 =================
+  // ================= 상태 저장 & 정규화 (팅커뷰 전체 항목 수용) =================
   function normalizeCustomer(c) {
+    const visits = (Array.isArray(c.visits) ? c.visits : []).map((v) => ({
+      ...v,
+      method: cleanMethodName(v.method),
+      cardAmount: Number(v.cardAmount || 0),
+      cashAmount: Number(v.cashAmount || 0)
+    }));
+    const packages = (Array.isArray(c.packages) ? c.packages : []).map((p) => ({
+      ...p,
+      method: cleanMethodName(p.method),
+      used_dates: Array.isArray(p.used_dates) ? p.used_dates : []
+    }));
     return {
-      id: c.id || Date.now(),
+      id: c.id || Date.now() + Math.floor(Math.random() * 1000),
+      thinkofyou_id: c.thinkofyou_id || "",
       name: c.name || "이름없음",
       phone: c.phone || "",
       birth: c.birth || "",
       job: c.job || "",
       address: c.address || "",
+      gender: c.gender || "",
+      staff: c.staff || "조서윤 대표원장",
+      grade: c.grade || "기본등급",
+      tags: Array.isArray(c.tags) ? c.tags : [],
       visit_path: c.visit_path || "",
       skin_type: c.skin_type || [],
       skin_concern: c.skin_concern || [],
@@ -186,10 +218,15 @@
       body_goal: c.body_goal || [],
       photo_consent: Boolean(c.photo_consent),
       memo: c.memo || "",
+      prepaid: Number(c.prepaid || 0),
+      prepaid_history: Array.isArray(c.prepaid_history) ? c.prepaid_history : [],
+      points: Number(c.points || 0),
+      unpaid: Number(c.unpaid || 0),
+      last_visit_date: c.last_visit_date || "",
       diagrams: c.diagrams || {},
       signature: c.signature || "",
-      packages: Array.isArray(c.packages) ? c.packages : [],
-      visits: Array.isArray(c.visits) ? c.visits : [],
+      packages,
+      visits,
       photos: Array.isArray(c.photos) ? c.photos : [],
       ba_cards: Array.isArray(c.ba_cards) ? c.ba_cards : []
     };
@@ -202,6 +239,7 @@
         const parsed = JSON.parse(rawV2);
         parsed.customers = (parsed.customers || []).map(normalizeCustomer);
         parsed.bookings = Array.isArray(parsed.bookings) ? parsed.bookings : [];
+        parsed.portfolio = Array.isArray(parsed.portfolio) ? parsed.portfolio : [];
         return parsed;
       }
       const rawV1 = localStorage.getItem(LEGACY_STORE_KEY);
@@ -210,6 +248,7 @@
         return {
           pin: old.pin || "7972",
           bookings: [],
+          portfolio: [],
           customers: (old.customers || []).map(normalizeCustomer)
         };
       }
@@ -220,28 +259,8 @@
     return {
       pin: "7972",
       bookings: [],
-      customers: [
-        normalizeCustomer({
-          id: 101,
-          name: "이민지",
-          phone: "010-1234-5678",
-          birth: "1991.08.20",
-          job: "직장인",
-          address: "대구 남구",
-          visit_path: "SNS(인스타그램 등)",
-          photo_consent: true,
-          memo: "티리온 바디 팔 40만줄 2회차 완료",
-          skin_concern: ["턱선", "탄력"],
-          body_concern: ["팔뚝"],
-          packages: [
-            { id: 1, name: "티리온 ONDA 바디 40만줄", total: 3, used: 2, amount: 1584000, method: "카드(NPC-1000)", date: todayISO(-14) }
-          ],
-          visits: [
-            { id: 11, date: todayISO(-14), name: "티리온 ONDA 바디 40만줄 (3회 등록)", amount: 1584000, method: "카드(NPC-1000)", staff: "조서윤 대표원장", memo: "팔뚝 1회차 진행" },
-            { id: 12, date: todayISO(-7), name: "티리온 ONDA 바디 40만줄 (회원권 차감)", amount: 0, method: "회원권 차감", staff: "조서윤 대표원장", memo: "팔 2회차" }
-          ]
-        })
-      ]
+      portfolio: [],
+      customers: []
     };
   }
 
@@ -299,8 +318,8 @@
           console.warn("로컬 보조 캐시 생략(용량 초과):", err.name || err);
         }
         renderAll();
-        setCloudBadge("☁️ 클라우드 실시간 저장됨 (동기화 완료)");
-        if (showToast) alert("클라우드 최신 고객 차트와 사진을 불러왔습니다.");
+        setCloudBadge(`☁️ 클라우드 실시간 저장됨 (고객 ${state.customers.length}명)`);
+        if (showToast) alert(`클라우드 최신 고객 차트(${state.customers.length}명)와 사진을 불러왔습니다.`);
       } else {
         await pushStateToCloud();
       }
@@ -366,16 +385,16 @@
     document.querySelectorAll(".side-btn, .mobile-nav button").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-view") === name);
     });
-    if (name === "calendar") { renderTodayGuests(); renderCalendar(); }
+    if (name === "calendar") renderCalendar();
     if (name === "portfolio") renderPortfolioView();
     if (name === "chart") renderChartView();
     if (name === "settings") renderSalesAndFollowup();
   };
 
-  // ================= 주간 예약 캘린더 (일~토 7일, iCloud 직장 캘린더) =================
+  // ================= 주간 예약 캘린더 (iCloud 직장 양방향 등록·수정·삭제) =================
   function getWeekDates(offset) {
     const now = new Date();
-    const day = now.getDay(); // 0=일
+    const day = now.getDay();
     const sun = new Date(now.getFullYear(), now.getMonth(), now.getDate() - day + offset * 7);
     const list = [];
     for (let i = 0; i < 7; i++) {
@@ -412,9 +431,7 @@
       days.forEach((d) => {
         const items = allDayEvts.filter((e) => e.date === d.iso);
         const cellHtml = items
-          .map(
-            (e) => `<div class="cal-evt" onclick="openICloudEventModal('${escapeHtml(e.id)}')"><b>${escapeHtml(e.title)}</b><span>하루 종일</span></div>`
-          )
+          .map((e) => `<div class="cal-evt" onclick="openICloudEventModal('${escapeHtml(e.id)}')"><b>${escapeHtml(e.title)}</b><span>하루 종일</span></div>`)
           .join("");
         html += `<td>${cellHtml}</td>`;
       });
@@ -429,23 +446,19 @@
         const locList = (state.bookings || []).filter((b) => b.date === d.iso && Number(b.hour) === h);
 
         const icHtml = icList
-          .map(
-            (e) => `
+          .map((e) => `
           <div class="cal-evt" onclick="openICloudEventModal('${escapeHtml(e.id)}')">
             <b>${escapeHtml(e.title)}</b>
             <span>${e.startTime}~${e.endTime}</span>
-          </div>`
-          )
+          </div>`)
           .join("");
 
         const locHtml = locList
-          .map(
-            (b) => `
+          .map((b) => `
           <div class="cal-evt local ${b.status === "완료" ? "done" : ""}" onclick="toggleBookingStatus(${b.id})">
             <b>${escapeHtml(b.name)} ${escapeHtml(b.title)}</b>
             <span>${escapeHtml(b.staff.slice(0, 3))} · ${b.status}</span>
-          </div>`
-          )
+          </div>`)
           .join("");
 
         html += `<td onclick="if(event.target===this) openBookingModal('${d.iso}', ${h})">${icHtml}${locHtml}</td>`;
@@ -471,8 +484,8 @@
       (c) => guessed && (c.name === guessed || ev.title.includes(c.name))
     );
     const actionBtn = matched
-      ? `<button class="btn" onclick="jumpToCustomer(${matched.id})">👤 '${escapeHtml(matched.name)}' 고객 차트 바로 열기</button>`
-      : `<button class="btn" onclick="createCustomerFromEvent('${escapeHtml(guessed)}', '${escapeHtml(ev.title)}')">+ '${escapeHtml(guessed || ev.title)}' 새 고객으로 등록 후 열기</button>`;
+      ? `<button class="btn" onclick="jumpToCustomer(${matched.id})">👤 '${escapeHtml(matched.name)}' 고객 차트 열기</button>`
+      : `<button class="btn" onclick="createCustomerFromEvent('${escapeHtml(guessed)}', '${escapeHtml(ev.title)}')">+ '${escapeHtml(guessed || ev.title)}' 새 고객 등록</button>`;
 
     document.getElementById("eventDetailBody").innerHTML = `
       <h3 style="margin-bottom:8px;">📅 ${escapeHtml(ev.title)}</h3>
@@ -482,7 +495,10 @@
       </p>
       ${ev.desc ? `<div style="background:#faf8f5; border:1px solid var(--line); padding:10px; border-radius:8px; font-size:13px; margin-bottom:14px;">${escapeHtml(ev.desc)}</div>` : ""}
       <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:space-between; align-items:center;">
-        <button class="btn btn-sm btn-danger" onclick="deleteICloudEvent('${escapeHtml(ev.id)}')">🗑 iCloud 일정 삭제</button>
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-sm btn-outline" onclick="openEditICloudEvent('${escapeHtml(ev.id)}')">✏️ 일정 수정</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteICloudEvent('${escapeHtml(ev.id)}')">🗑 삭제</button>
+        </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-outline" onclick="closeEventModal()">닫기</button>
           ${actionBtn}
@@ -499,6 +515,7 @@
   window.jumpToCustomer = function (cid) {
     closeEventModal();
     selectedCustId = cid;
+    selectedVisitDate = "ALL";
     switchView("chart");
   };
 
@@ -514,20 +531,22 @@
     saveState();
     closeEventModal();
     selectedCustId = newCust.id;
+    selectedVisitDate = "ALL";
     switchView("chart");
   };
 
   window.deleteICloudEvent = async function (evId) {
+    const ev = icloudEvents.find((e) => e.id === evId);
     if (!confirm("이 일정을 iCloud 「직장」 캘린더에서 실제로 삭제할까요?")) return;
     try {
+      const hrefQ = ev && ev.href ? `&href=${encodeURIComponent(ev.href)}` : "";
       const res = await fetch(
-        `${ICLOUD_API_BASE}/events/${encodeURIComponent(evId)}?pin=${encodeURIComponent(state.pin || "7972")}`,
+        `${ICLOUD_API_BASE}/events/${encodeURIComponent(evId)}?pin=${encodeURIComponent(state.pin || "7972")}${hrefQ}`,
         { method: "DELETE" }
       );
       if (!res.ok) throw new Error("HTTP " + res.status);
       icloudEvents = icloudEvents.filter((e) => e.id !== evId);
       closeEventModal();
-      renderTodayGuests();
       renderCalendar();
       alert("iCloud 「직장」 캘린더에서 삭제되었습니다.");
     } catch (err) {
@@ -544,7 +563,7 @@
     renderCalendar();
   };
 
-  window.openBookingModal = function (dateStr, hourNum) {
+  function ensureBookingHourOptions() {
     const hourSel = document.getElementById("bkHour");
     if (!hourSel.options.length) {
       for (let h = 9; h <= 21; h++) {
@@ -554,34 +573,72 @@
         hourSel.appendChild(op);
       }
     }
+  }
+
+  window.openBookingModal = function (dateStr, hourNum) {
+    ensureBookingHourOptions();
+    editingBookingUid = null;
+    editingBookingHref = "";
+    document.getElementById("bkModalTitle").textContent = "새 iCloud 「직장」 예약 등록";
+    document.getElementById("bkSaveBtn").textContent = "iCloud에 바로 저장";
+    document.getElementById("bkName").value = "";
+    document.getElementById("bkTitle").value = "";
     document.getElementById("bkDate").value = dateStr || todayISO(0);
     document.getElementById("bkHour").value = hourNum || 11;
+    document.getElementById("bkMin").value = "00";
+    document.getElementById("bkDur").value = "60";
     document.getElementById("bookingModal").classList.add("open");
   };
+
+  window.openEditICloudEvent = function (evId) {
+    const ev = icloudEvents.find((e) => e.id === evId);
+    if (!ev) return;
+    closeEventModal();
+    ensureBookingHourOptions();
+    editingBookingUid = ev.id;
+    editingBookingHref = ev.href || "";
+    document.getElementById("bkModalTitle").textContent = "✏️ iCloud 「직장」 일정 수정";
+    document.getElementById("bkSaveBtn").textContent = "수정 내용 iCloud에 저장";
+    document.getElementById("bkName").value = ev.title || "";
+    document.getElementById("bkTitle").value = (ev.desc || "").replace(/^담당:\s*/, "");
+    document.getElementById("bkDate").value = ev.date || todayISO(0);
+    document.getElementById("bkHour").value = Math.min(21, Math.max(9, Number(ev.hour || 11)));
+    document.getElementById("bkMin").value = Number(ev.minute || 0) >= 30 ? "30" : "00";
+    const durOpt = [60, 90, 120].includes(Number(ev.durationMin)) ? String(ev.durationMin) : "60";
+    document.getElementById("bkDur").value = durOpt;
+    document.getElementById("bookingModal").classList.add("open");
+  };
+
   window.closeBookingModal = function () {
     document.getElementById("bookingModal").classList.remove("open");
   };
+
   window.saveBooking = async function () {
     const name = document.getElementById("bkName").value.trim();
-    const title = document.getElementById("bkTitle").value.trim() || "맞춤 상담";
+    const titleExtra = document.getElementById("bkTitle").value.trim();
     const date = document.getElementById("bkDate").value;
     const hour = Number(document.getElementById("bkHour").value);
-    const min = document.getElementById("bkMin") ? document.getElementById("bkMin").value : "00";
-    const dur = document.getElementById("bkDur") ? Number(document.getElementById("bkDur").value) : 60;
+    const min = document.getElementById("bkMin").value || "00";
+    const dur = Number(document.getElementById("bkDur").value || 60);
     const staff = document.getElementById("bkStaff").value;
     if (!name) {
-      alert("고객명을 입력해 주세요.");
+      alert("고객명 · 예약 제목을 입력해 주세요.");
       return;
     }
 
     const startTime = `${String(hour).padStart(2, "0")}:${min}`;
-    const fullTitle = `${name} ${title}`.trim();
+    const fullTitle = editingBookingUid ? name : `${name} ${titleExtra || "맞춤 상담"}`.trim();
+    const descVal = titleExtra ? `담당: ${staff} / ${titleExtra}` : `담당: ${staff}`;
     const btn = document.getElementById("bkSaveBtn");
     if (btn) { btn.disabled = true; btn.textContent = "iCloud 저장 중..."; }
 
     try {
-      const res = await fetch(`${ICLOUD_API_BASE}/events`, {
-        method: "POST",
+      const isEdit = Boolean(editingBookingUid);
+      const url = isEdit
+        ? `${ICLOUD_API_BASE}/events/${encodeURIComponent(editingBookingUid)}`
+        : `${ICLOUD_API_BASE}/events`;
+      const res = await fetch(url, {
+        method: isEdit ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           pin: state.pin || "7972",
@@ -589,7 +646,8 @@
           startTime,
           durationMin: dur,
           title: fullTitle,
-          desc: `담당: ${staff}`
+          desc: descVal,
+          href: editingBookingHref || ""
         })
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -597,37 +655,49 @@
       const endMinTotal = hour * 60 + Number(min) + dur;
       const endH = String(Math.floor(endMinTotal / 60) % 24).padStart(2, "0");
       const endM = String(endMinTotal % 60).padStart(2, "0");
-      icloudEvents.push({
-        id: data.uid,
-        date,
-        startTime,
-        endTime: `${endH}:${endM}`,
-        hour,
-        minute: Number(min),
-        durationMin: dur,
-        allDay: false,
-        title: fullTitle,
-        desc: `담당: ${staff}`,
-        source: "icloud"
-      });
+
+      if (isEdit) {
+        const idx = icloudEvents.findIndex((e) => e.id === editingBookingUid);
+        if (idx >= 0) {
+          icloudEvents[idx] = {
+            ...icloudEvents[idx],
+            date,
+            startTime,
+            endTime: `${endH}:${endM}`,
+            hour,
+            minute: Number(min),
+            durationMin: dur,
+            title: fullTitle,
+            desc: descVal
+          };
+        }
+      } else {
+        icloudEvents.push({
+          id: data.uid,
+          href: data.href || "",
+          date,
+          startTime,
+          endTime: `${endH}:${endM}`,
+          hour,
+          minute: Number(min),
+          durationMin: dur,
+          allDay: false,
+          title: fullTitle,
+          desc: descVal,
+          source: "icloud"
+        });
+      }
       closeBookingModal();
-      renderTodayGuests();
       renderCalendar();
       setTimeout(() => syncICloudEvents(false), 1200);
     } catch (err) {
-      console.warn("iCloud 등록 실패, 로컬로 저장합니다:", err);
-      state.bookings.push({ id: Date.now(), date, hour, name, title, staff, status: "예약" });
-      saveState();
-      closeBookingModal();
-      renderTodayGuests();
-      renderCalendar();
-      alert("iCloud 연결 오류로 로컬에만 임시 저장되었습니다: " + (err.message || err));
+      alert("iCloud 저장 실패: " + (err.message || err));
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = "iCloud에 바로 저장"; }
+      if (btn) { btn.disabled = false; btn.textContent = editingBookingUid ? "수정 내용 iCloud에 저장" : "iCloud에 바로 저장"; }
     }
   };
 
-  // ================= 페이스 · 바디 2탭 터치 도안 (Nano Banana 이미지 배경) =================
+  // ================= 페이스 · 바디 2탭 터치 도안 =================
   let currentDiag = "face";
   let diagMode = "dot";
   const diagData = { face: null, body: null };
@@ -637,8 +707,8 @@
   let diagDrawing = false;
 
   const DIAG_IMG_MAP = {
-    face: "assets/diagram_face.png",
-    body: "assets/diagram_body.png"
+    face: "assets/diagram_face.png?v=2.5",
+    body: "assets/diagram_body.png?v=2.5"
   };
 
   window.switchDiagram = function (key) {
@@ -845,7 +915,7 @@
     diagData[currentDiag] = diagCanvas.toDataURL("image/png");
     const name = document.getElementById("cName").value.trim();
     const phone = document.getElementById("cPhone").value.trim();
-    let cust = state.customers.find((c) => c.phone === phone);
+    let cust = state.customers.find((c) => c.phone === phone && phone !== "");
     if (!cust) {
       cust = normalizeCustomer({ id: Date.now(), name, phone });
       state.customers.unshift(cust);
@@ -871,19 +941,34 @@
     cust.diagrams = { ...(cust.diagrams || {}), ...composedDiag };
     cust.signature = await uploadMediaToCloud(sigCanvas.toDataURL("image/png"), "png");
     selectedCustId = cust.id;
+    selectedVisitDate = "ALL";
     saveState();
     alert("동의서 저장 및 고객 자동 등록이 완료되었습니다!");
-    if (!guestMode) {
-      switchView("chart");
-    }
+    if (!guestMode) switchView("chart");
   });
 
-  // ================= 고객 차트 · 자유 결제/이력 · 사진첩 통합 =================
+  // ================= 고객 목록 (1,153명 필터 + 페이징) =================
   function renderChartView() {
     renderCustomerList();
     if (!selectedCustId && state.customers.length) selectedCustId = state.customers[0].id;
     renderCustomerDetail();
   }
+
+  window.setCustFilter = function (f) {
+    custFilter = f;
+    custPageSize = 30;
+    renderCustomerList();
+  };
+
+  window.resetCustPageAndRender = function () {
+    custPageSize = 30;
+    renderCustomerList();
+  };
+
+  window.loadMoreCusts = function () {
+    custPageSize += 30;
+    renderCustomerList();
+  };
 
   window.openQuickCustModal = function () {
     document.getElementById("qName").value = "";
@@ -905,38 +990,98 @@
     const cust = normalizeCustomer({ id: Date.now(), name, phone, memo });
     state.customers.unshift(cust);
     selectedCustId = cust.id;
+    selectedVisitDate = "ALL";
     saveState();
     closeQuickCustModal();
     renderChartView();
   };
 
   window.renderCustomerList = function () {
-    const q = (document.getElementById("custSearch").value || "").trim();
-    const filtered = state.customers.filter((c) => !q || c.name.includes(q) || c.phone.includes(q));
-    document.getElementById("custList").innerHTML =
-      filtered
-        .map((c) => {
-          const rem = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
-          return `
+    const filters = [
+      { k: "all", label: "전체" },
+      { k: "member", label: "선불·횟수권" },
+      { k: "vip", label: "VIP" },
+      { k: "recent", label: "최근방문" }
+    ];
+    const bar = document.getElementById("custFilterBar");
+    if (bar) {
+      bar.innerHTML = filters
+        .map((f) => `<button type="button" class="c-filter-btn ${custFilter === f.k ? "active" : ""}" onclick="setCustFilter('${f.k}')">${f.label}</button>`)
+        .join("");
+    }
+
+    const q = (document.getElementById("custSearch").value || "").trim().toLowerCase();
+    let filtered = state.customers.filter((c) => {
+      if (q) {
+        const hay = `${c.name} ${c.phone} ${c.memo} ${(c.tags || []).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (custFilter === "member") {
+        const rem = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
+        return Number(c.prepaid || 0) > 0 || rem > 0;
+      }
+      if (custFilter === "vip") {
+        return (c.grade || "").includes("VIP") || (c.tags || []).some((t) => t.includes("VIP"));
+      }
+      if (custFilter === "recent") {
+        return Boolean(c.last_visit_date || (c.visits && c.visits.length));
+      }
+      return true;
+    });
+
+    if (custFilter === "recent") {
+      filtered = [...filtered].sort((a, b) => {
+        const da = a.last_visit_date || (a.visits[0] && a.visits[0].date) || "";
+        const db = b.last_visit_date || (b.visits[0] && b.visits[0].date) || "";
+        return db.localeCompare(da);
+      });
+    }
+
+    const infoEl = document.getElementById("custCountInfo");
+    if (infoEl) infoEl.textContent = `검색 결과 ${filtered.length.toLocaleString()}명 / 전체 ${state.customers.length.toLocaleString()}명`;
+
+    const shown = filtered.slice(0, custPageSize);
+    const listHtml = shown
+      .map((c) => {
+        const rem = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
+        const prep = Number(c.prepaid || 0);
+        return `
         <div class="cust-item ${c.id === selectedCustId ? "active" : ""}" onclick="selectCust(${c.id})">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <b>${escapeHtml(c.name)}</b>
-            <span class="badge ${c.photo_consent ? "b-ok" : "b-no"}">사진동의 ${c.photo_consent ? "O" : "X"}</span>
+            <span class="badge ${c.grade && c.grade !== "기본등급" ? "b-ok" : ""}" style="background:#f3ede5; color:var(--taupe-dark);">${escapeHtml(c.grade || "기본등급")}</span>
           </div>
-          <div style="font-size:12px; color:var(--muted); margin-top:4px;">${escapeHtml(c.phone)} · 잔여 ${rem}회</div>
+          <div style="font-size:12px; color:var(--muted); margin-top:3px;">
+            ${escapeHtml(c.phone || "연락처 없음")}
+            ${prep > 0 ? ` · 선불 ${prep.toLocaleString()}원` : ""}
+            ${rem > 0 ? ` · 잔여 ${rem}회` : ""}
+          </div>
         </div>`;
-        })
-        .join("") || '<p style="font-size:12px; color:var(--muted); text-align:center;">검색 결과가 없습니다.</p>';
+      })
+      .join("");
+
+    const moreBtn = filtered.length > custPageSize
+      ? `<button type="button" class="btn btn-outline" style="width:100%; margin-top:6px;" onclick="loadMoreCusts()">더 보기 (${shown.length} / ${filtered.length}명)</button>`
+      : "";
+
+    document.getElementById("custList").innerHTML = (listHtml || '<p style="font-size:12px; color:var(--muted); text-align:center;">검색 결과가 없습니다.</p>') + moreBtn;
   };
 
   window.selectCust = function (id) {
     selectedCustId = id;
     pickedBeforeId = null;
     pickedAfterId = null;
+    selectedVisitDate = "ALL";
     renderCustomerList();
     renderCustomerDetail();
   };
 
+  window.setVisitDateTab = function (d) {
+    selectedVisitDate = d;
+    renderCustomerDetail();
+  };
+
+  // ================= 고객 상세 차트 렌더링 =================
   function renderCustomerDetail() {
     const c = state.customers.find((x) => x.id === selectedCustId);
     if (!c) {
@@ -947,50 +1092,84 @@
     const totalVisits = (c.visits || []).length;
     const totalPaid = (c.visits || []).reduce((acc, v) => acc + (Number(v.amount) || 0), 0);
     const totalRem = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
+    const prepaid = Number(c.prepaid || 0);
+    const points = Number(c.points || 0);
+    const unpaid = Number(c.unpaid || 0);
+
+    // 날짜별 탭 수집 (방문 + 사진 + 비교카드 날짜 통합)
+    const dateCountMap = {};
+    (c.visits || []).forEach((v) => { if (v.date) dateCountMap[v.date] = (dateCountMap[v.date] || 0) + 1; });
+    (c.photos || []).forEach((p) => { if (p.date) dateCountMap[p.date] = (dateCountMap[p.date] || 0) + 1; });
+    (c.ba_cards || []).forEach((b) => { if (b.date) dateCountMap[b.date] = (dateCountMap[b.date] || 0) + 1; });
+    const allDates = Object.keys(dateCountMap).sort((a, b) => b.localeCompare(a));
+    if (selectedVisitDate !== "ALL" && !dateCountMap[selectedVisitDate]) selectedVisitDate = "ALL";
+
+    const dateTabsHtml = allDates.length
+      ? `<div class="visit-date-tabs">
+          <button type="button" class="v-date-tab ${selectedVisitDate === "ALL" ? "active" : ""}" onclick="setVisitDateTab('ALL')">전체 날짜 (${allDates.length}일)</button>
+          ${allDates.map((d) => `<button type="button" class="v-date-tab ${selectedVisitDate === d ? "active" : ""}" onclick="setVisitDateTab('${d}')">${d.slice(5)} (${dateCountMap[d]})</button>`).join("")}
+        </div>`
+      : "";
 
     const catsHtml = window.AMI_MENU_CATEGORIES.map(
       (cat) => `<button type="button" class="m-cat-btn ${cat.key === activeMenuCat ? "active" : ""}" onclick="setMenuCat('${cat.key}')">${escapeHtml(cat.label)}</button>`
     ).join("");
     const curCat = window.AMI_MENU_CATEGORIES.find((cat) => cat.key === activeMenuCat) || window.AMI_MENU_CATEGORIES[0];
     const itemsHtml = curCat.items
-      .map(
-        (it) => `
+      .map((it) => `
       <button type="button" class="m-item-btn ${selectedMenuItem && selectedMenuItem.id === it.id ? "selected" : ""}" onclick="pickMenuItem('${it.id}')">
         <b>${escapeHtml(it.name)}</b>
         <span>1회 ${it.p1 ? it.p1.toLocaleString() + "원" : "상담"} · ${escapeHtml(it.note)}</span>
-      </button>`
-      )
+      </button>`)
       .join("");
 
+    // 보유 회원권 (횟수권) + 사용 날짜 배지 + 수정/삭제
     const pkgRows = (c.packages || [])
-      .map(
-        (p) => `
-      <div class="visit-row">
-        <div>
-          <b>${escapeHtml(p.name)}</b> (${escapeHtml(p.method)} · ${Number(p.amount).toLocaleString()}원)<br />
-          <span style="font-size:11px; color:var(--muted);">등록일 ${p.date}</span>
+      .map((p) => {
+        const usedDates = Array.isArray(p.used_dates) ? p.used_dates : [];
+        const datesHtml = usedDates.length
+          ? `<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${usedDates.map((ud, i) => `<span style="font-size:10px; background:#f3ede5; padding:1px 6px; border-radius:4px;">${i + 1}회: ${escapeHtml(ud)}</span>`).join("")}</div>`
+          : "";
+        return `
+      <div class="visit-row" style="flex-wrap:wrap;">
+        <div style="flex:1; min-width:200px;">
+          <b>${escapeHtml(p.name)}</b> <span style="font-size:12px; color:var(--muted);">(${escapeHtml(p.method || "카드")} · ${Number(p.amount || 0).toLocaleString()}원)</span><br />
+          <span style="font-size:11px; color:var(--muted);">등록일 ${escapeHtml(p.date || "-")} · 남은 횟수 <b>${Math.max(0, p.total - p.used)}회</b></span>
+          ${datesHtml}
         </div>
-        <div style="display:flex; gap:8px; align-items:center;">
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           <b>${p.used} / ${p.total}회</b>
-          <button class="btn btn-sm" onclick="deductSession(${c.id}, ${p.id})" ${p.used >= p.total ? "disabled style='opacity:0.4'" : ""}>오늘 1회 사용</button>
+          <button type="button" class="btn btn-sm" onclick="deductSession(${c.id}, ${p.id})" ${p.used >= p.total ? "disabled style='opacity:0.4'" : ""}>오늘 1회 사용</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="openEditPackageModal(${c.id}, ${p.id})">✏️ 수정</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="deletePackage(${c.id}, ${p.id})">🗑</button>
         </div>
-      </div>`
-      )
+      </div>`;
+      })
       .join("");
 
-    const sortedVisits = [...(c.visits || [])].sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.id - a.id);
+    // 방문 · 시술 · 결제 이력 (날짜 탭 필터 적용)
+    const sortedVisits = [...(c.visits || [])]
+      .filter((v) => selectedVisitDate === "ALL" || v.date === selectedVisitDate)
+      .sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.id - a.id);
+
     const visitRows = sortedVisits
-      .map(
-        (v) => `
-      <div class="visit-row">
-        <div>
+      .map((v) => {
+        const payDetail = v.method === "카드+현금"
+          ? `카드 ${Number(v.cardAmount || 0).toLocaleString()} + 현금 ${Number(v.cashAmount || 0).toLocaleString()}`
+          : escapeHtml(v.method || "카드");
+        return `
+      <div class="visit-row" style="flex-wrap:wrap;">
+        <div style="flex:1; min-width:200px;">
           <span style="font-size:11px; color:var(--muted);">${escapeHtml(v.date)} · ${escapeHtml(v.staff || "")}</span><br />
-          <b>${escapeHtml(v.name)}</b> — <span style="color:var(--taupe-dark); font-weight:700;">${Number(v.amount || 0).toLocaleString()}원</span> (${escapeHtml(v.method || "")})
-          ${v.memo ? `<div style="font-size:12px; color:var(--muted); margin-top:2px;">📝 ${escapeHtml(v.memo)}</div>` : ""}
+          <b>${escapeHtml(v.name)}</b> — <span style="color:var(--taupe-dark); font-weight:700;">${Number(v.amount || 0).toLocaleString()}원</span> (${payDetail})
+          ${v.memo ? `<div style="font-size:12px; color:var(--muted); margin-top:4px; white-space:pre-wrap;">📝 ${escapeHtml(v.memo)}</div>` : ""}
         </div>
-        <button class="btn btn-sm btn-danger" onclick="deleteVisit(${c.id}, ${v.id})">삭제</button>
-      </div>`
-      )
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-sm btn-outline" onclick="openEditVisitModal(${c.id}, ${v.id})">✏️ 수정</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="deleteVisit(${c.id}, ${v.id})">🗑</button>
+        </div>
+      </div>`;
+      })
       .join("");
 
     const diagImgs = ["face", "body"]
@@ -998,66 +1177,102 @@
       .map((k) => `<img src="${c.diagrams[k]}" alt="${k} 도안" style="width:120px; border:1px solid var(--line); border-radius:8px; background:#fff;" />`)
       .join("");
 
-    const photosHtml = (c.photos || [])
+    // 고객 사진첩 (날짜 탭 필터 적용, 클릭 시 확대 모달 / 좌상단 체크로 수동 비교 선택)
+    const filteredPhotos = (c.photos || []).filter((p) => selectedVisitDate === "ALL" || p.date === selectedVisitDate);
+    const photosHtml = filteredPhotos
       .map((p) => {
         const isB = p.id === pickedBeforeId;
         const isA = p.id === pickedAfterId;
         const cls = isB ? "pick-before" : isA ? "pick-after" : "";
         return `
-        <div class="photo-card ${cls}" onclick="togglePhotoPick(${p.id}, '${p.tag}')">
+        <div class="photo-card ${cls}" onclick="openPhotoViewer(${c.id}, 'photo', ${p.id})">
           <img src="${p.url}" alt="${p.tag}" />
+          <button type="button" class="photo-pick-btn ${isB ? "picked-b" : isA ? "picked-a" : ""}" onclick="event.stopPropagation(); togglePhotoPick(${p.id}, '${p.tag}')">${isB ? "✓전" : isA ? "✓후" : "비교선택"}</button>
+          <button type="button" style="position:absolute; top:5px; right:5px; background:rgba(0,0,0,0.65); color:#fff; border:none; border-radius:6px; font-size:11px; padding:2px 6px; cursor:pointer;" onclick="event.stopPropagation(); deleteCustPhoto(${c.id}, ${p.id})">✕</button>
           <div class="p-meta">
-            <span class="${p.tag === "BEFORE" ? "tag-b" : "tag-a"}">${p.tag}${isB ? " ✓전" : isA ? " ✓후" : ""}</span>
-            <span style="color:var(--muted);">${p.date.slice(5)}</span>
+            <span class="${p.tag === "BEFORE" ? "tag-b" : "tag-a"}">${p.tag}${p.angle ? " · " + escapeHtml(p.angle) : ""}</span>
+            <span style="color:var(--muted);">${(p.date || "").slice(5)}</span>
           </div>
-          <button type="button" style="position:absolute; top:4px; right:4px; background:rgba(0,0,0,0.55); color:#fff; border:none; border-radius:4px; font-size:10px; padding:2px 5px; cursor:pointer;" onclick="event.stopPropagation(); deleteCustPhoto(${c.id}, ${p.id})">✕</button>
         </div>`;
       })
       .join("");
 
-    const baHtml = (c.ba_cards || [])
-      .map(
-        (b) => `
+    // 전후 비교카드 (날짜 탭 필터 적용, 클릭 시 확대 + 수정/삭제 + 카톡 공유)
+    const filteredCards = (c.ba_cards || []).filter((b) => selectedVisitDate === "ALL" || b.date === selectedVisitDate);
+    const baHtml = filteredCards
+      .map((b) => `
       <div style="margin-bottom:12px; border:1px solid var(--line); border-radius:10px; padding:10px; background:#fff;">
-        <img src="${b.url}" alt="${escapeHtml(b.prog)}" style="width:100%; border-radius:8px; margin-bottom:8px;" />
+        <img src="${b.url}" alt="${escapeHtml(b.prog)}" style="width:100%; border-radius:8px; margin-bottom:8px; cursor:zoom-in;" onclick="openPhotoViewer(${c.id}, 'ba', ${b.id})" />
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <span style="font-size:12px; color:var(--muted);"><b>${escapeHtml(b.prog)}</b> (${b.date})</span>
+          <span style="font-size:12px; color:var(--muted);"><b>${escapeHtml(b.prog)}</b> ${b.angle ? `(${escapeHtml(b.angle)})` : ""} · ${escapeHtml(b.date || "")}</span>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-kakao" onclick="shareBACard(${c.id}, ${b.id})">💬 카톡으로 보내기</button>
-            <a class="btn btn-sm btn-outline" href="${b.url}" download="amibeauty_${escapeHtml(c.name)}_BA.jpg">이미지 저장</a>
+            <a class="btn btn-sm btn-outline" href="${b.url}" download="amibeauty_${escapeHtml(c.name)}_BA.jpg">저장</a>
+            <button type="button" class="btn btn-sm btn-outline" onclick="openEditBACardModal(${c.id}, ${b.id})">✏️ 수정</button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="deleteBACard(${c.id}, ${b.id})">🗑</button>
           </div>
         </div>
-      </div>`
-      )
+      </div>`)
       .join("");
 
     document.getElementById("custDetail").innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:12px; border-bottom:1px solid var(--line); margin-bottom:14px; flex-wrap:wrap; gap:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; padding-bottom:12px; border-bottom:1px solid var(--line); margin-bottom:14px; flex-wrap:wrap; gap:8px;">
         <div>
-          <h3 style="font-size:20px;">${escapeHtml(c.name)} <span style="font-size:13px; color:var(--muted); font-weight:400;">(${escapeHtml(c.phone)})</span></h3>
-          <div style="font-size:12px; color:var(--muted);">피부고민: ${(c.skin_concern || []).join(", ") || "-"} · 바디고민: ${(c.body_concern || []).join(", ") || "-"}</div>
+          <h3 style="font-size:20px;">
+            ${escapeHtml(c.name)}
+            <span style="font-size:13px; color:var(--muted); font-weight:400;">(${escapeHtml(c.phone || "연락처 없음")})</span>
+            <span class="badge" style="background:#f3ede5; color:var(--taupe-dark); margin-left:4px;">${escapeHtml(c.grade || "기본등급")}</span>
+          </h3>
+          <div style="font-size:12px; color:var(--muted); margin-top:4px;">
+            담당: ${escapeHtml(c.staff || "-")} · 생일: ${escapeHtml(c.birth || "-")} · 태그: ${(c.tags || []).join(", ") || "-"}<br />
+            피부고민: ${(c.skin_concern || []).join(", ") || "-"} · 바디고민: ${(c.body_concern || []).join(", ") || "-"}
+          </div>
         </div>
-        <span class="badge ${c.photo_consent ? "b-ok" : "b-no"}">홍보 사진동의: ${c.photo_consent ? "예" : "아니오"}</span>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <span class="badge ${c.photo_consent ? "b-ok" : "b-no"}">사진동의: ${c.photo_consent ? "예" : "아니오"}</span>
+          <button type="button" class="btn btn-sm btn-outline" onclick="openEditCustModal(${c.id})">✏️ 정보 수정</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="deleteCustomer(${c.id})">🗑 고객 삭제</button>
+        </div>
       </div>
 
-      <!-- 요약 배지 3개 -->
-      <div class="stat-row">
+      <!-- 요약 배지 5칸 -->
+      <div class="stat-row-5">
         <div class="stat-box"><span>총 방문</span><b>${totalVisits}회</b></div>
         <div class="stat-box"><span>누적 결제</span><b>${totalPaid.toLocaleString()}원</b></div>
-        <div class="stat-box"><span>잔여 회원권</span><b>${totalRem}회</b></div>
+        <div class="stat-box"><span>잔여 선불액</span><b>${prepaid.toLocaleString()}원</b></div>
+        <div class="stat-box"><span>잔여 횟수권</span><b>${totalRem}회</b></div>
+        <div class="stat-box"><span>포인트 / 미수금</span><b>${points.toLocaleString()}P / ${unpaid.toLocaleString()}</b></div>
       </div>
+
+      ${dateTabsHtml}
 
       ${diagImgs || c.signature ? `<div style="margin-bottom:16px;"><b style="font-size:13px;">표시 도안 &amp; 전자 서명</b><div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:8px;">${diagImgs}${c.signature ? `<img src="${c.signature}" alt="서명" style="height:80px; border:1px solid var(--line); border-radius:8px; background:#fff;" />` : ""}</div></div>` : ""}
 
-      <div style="margin-bottom:16px;">
-        <b style="font-size:13px; display:block; margin-bottom:6px;">원장님 상단 메모</b>
-        <div style="display:flex; gap:8px;">
-          <input type="text" id="memoField" value="${escapeHtml(c.memo || "")}" placeholder="특이사항·줄수·반응 기록" />
-          <button class="btn" onclick="saveCustMemo(${c.id})">저장</button>
+      <!-- 원장님 큰 메모칸 -->
+      <div style="margin-bottom:18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <b style="font-size:13px;">원장님 상단 메모</b>
+          <button type="button" class="btn btn-sm" onclick="saveCustMemo(${c.id})">메모 저장</button>
+        </div>
+        <textarea id="memoField" class="big-memo" rows="4" placeholder="특이사항·줄수·반응·주의점을 넓게 기록하세요">${escapeHtml(c.memo || "")}</textarea>
+      </div>
+
+      <!-- 선불액 관리 -->
+      <div style="background:#faf8f5; border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <b style="font-size:13px; color:var(--taupe-dark);">💰 선불액 관리</b>
+            <span style="margin-left:8px; font-size:15px; font-weight:700; color:#b52b4f;">${prepaid.toLocaleString()}원</span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" onclick="adjustPrepaid(${c.id}, 'add')">+ 선불 충전</button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="adjustPrepaid(${c.id}, 'use')">- 선불 차감</button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="adjustPrepaid(${c.id}, 'set')">✏️ 금액 수정</button>
+          </div>
         </div>
       </div>
 
-      <!-- + 오늘 관리 · 결제 바로 기록 (자유 입력 + 메뉴판 불러오기) -->
+      <!-- + 오늘 관리 · 결제 바로 기록 (카드 / 카드+현금 복합결제 지원) -->
       <div style="background:#faf8f5; border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:18px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
           <b style="font-size:14px; color:var(--taupe-dark);">+ 오늘 관리 · 결제 바로 기록</b>
@@ -1078,16 +1293,16 @@
         </div>
 
         <div class="grid-2">
-          <div class="field"><label>날짜</label><input type="date" id="recDate" value="${todayISO(0)}" /></div>
+          <div class="field"><label>날짜</label><input type="date" id="recDate" value="${selectedVisitDate !== "ALL" ? selectedVisitDate : todayISO(0)}" /></div>
           <div class="field"><label>시술 · 관리명 (자유 입력)</label><input type="text" id="recName" placeholder="예: 이중턱 내돈내산, 뷰파, 10만줄" /></div>
         </div>
         <div class="grid-3">
-          <div class="field"><label>실제 결제금액 (원)</label><input type="number" id="recAmount" placeholder="예: 100000" value="100000" /></div>
+          <div class="field"><label>총 결제금액 (원)</label><input type="number" id="recAmount" placeholder="예: 100000" value="100000" /></div>
           <div class="field">
             <label>유형</label>
             <select id="recType" onchange="document.getElementById('recSesWrap').style.display = this.value === 'package' ? 'block' : 'none'">
               <option value="single">단건 관리·결제</option>
-              <option value="package">회원권 등록</option>
+              <option value="package">회원권(횟수권) 등록</option>
             </select>
           </div>
           <div class="field" id="recSesWrap" style="display:none;"><label>회원권 총 횟수</label><input type="number" id="recTotalSes" value="3" min="1" /></div>
@@ -1095,12 +1310,14 @@
         <div class="grid-2">
           <div class="field">
             <label>결제수단</label>
-            <select id="recMethod">
-              <option value="카드(NPC-1000)">카드(NPC-1000)</option>
-              <option value="네이버페이">네이버페이</option>
-              <option value="계좌이체">계좌이체</option>
+            <select id="recMethod" onchange="onRecMethodChange()">
+              <option value="카드">카드</option>
               <option value="현금">현금</option>
+              <option value="계좌이체">계좌이체</option>
+              <option value="네이버페이">네이버페이</option>
+              <option value="카드+현금">카드+현금 (복합결제)</option>
               <option value="회원권 차감">회원권 차감 (0원)</option>
+              <option value="선불액 차감">선불액 차감</option>
             </select>
           </div>
           <div class="field">
@@ -1111,53 +1328,81 @@
             </select>
           </div>
         </div>
-        <div class="field"><label>관리 메모</label><input type="text" id="recMemo" placeholder="부위·샷수·피부반응 등 자유 메모" /></div>
+        <div id="splitPayWrap" class="grid-2" style="display:none; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px;">
+          <div class="field" style="margin-bottom:0;"><label>카드 결제 금액 (원)</label><input type="number" id="recCardAmt" value="50000" oninput="syncSplitTotal()" /></div>
+          <div class="field" style="margin-bottom:0;"><label>현금 결제 금액 (원)</label><input type="number" id="recCashAmt" value="50000" oninput="syncSplitTotal()" /></div>
+        </div>
+        <div class="field"><label>관리 메모</label><textarea id="recMemo" class="big-memo" rows="3" placeholder="부위·샷수·피부반응 등 자유 메모"></textarea></div>
         <button type="button" class="btn-full" onclick="saveVisitOrPackage(${c.id})">관리 · 결제 기록 저장</button>
       </div>
 
-      <!-- 보유 회원권 -->
+      <!-- 보유 회원권 (횟수권) -->
       <div style="margin-bottom:18px;">
-        <b style="font-size:13px; display:block; margin-bottom:8px;">보유 회원권 · 잔여 횟수</b>
+        <b style="font-size:13px; display:block; margin-bottom:8px;">보유 회원권 · 잔여 횟수 (${(c.packages || []).length}건)</b>
         ${pkgRows || '<div style="font-size:12px; color:var(--muted);">보유 회원권 없음</div>'}
       </div>
 
       <!-- 날짜별 방문 · 관리 · 결제 타임라인 -->
       <div style="margin-bottom:18px;">
-        <b style="font-size:13px; display:block; margin-bottom:8px;">날짜별 방문 · 관리 · 결제 이력 (${totalVisits}건)</b>
+        <b style="font-size:13px; display:block; margin-bottom:8px;">방문 · 관리 · 결제 이력 (${sortedVisits.length}건)</b>
         ${visitRows || '<div style="font-size:12px; color:var(--muted);">기록된 관리 이력 없음</div>'}
       </div>
 
-      <!-- 고객 사진첩 · 전후 비교 (통합) -->
+      <!-- 고객 사진첩 · AI 정면·좌·우 비교세트 + 확대 뷰어 -->
       <div style="background:#faf8f5; border:1px solid var(--line); border-radius:12px; padding:14px;">
-        <b style="font-size:14px; display:block; margin-bottom:6px; color:var(--taupe-dark);">📷 고객 사진첩 · 전후 비교카드</b>
+        <b style="font-size:14px; display:block; margin-bottom:6px; color:var(--taupe-dark);">📷 고객 사진첩 · 전후 비교 (클릭 시 크게 확대)</b>
         <p style="font-size:12px; color:var(--muted); margin-bottom:10px;">
-          아래 버튼으로 찍거나 올리면 이 고객 차트에 즉시 자동 저장됩니다. 사진 2장(전 1장 + 후 1장)을 터치해 비교카드를 만드세요.
+          폰 앨범에서 정면·좌·우 여러 장을 한꺼번에 선택해 올릴 수 있습니다. 사진을 누르면 크게 확대됩니다.
         </p>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+          <select id="photoAngleSel" style="width:auto; min-width:110px;">
+            <option value="">각도: 자동</option>
+            <option value="정면">정면</option>
+            <option value="좌측">좌측</option>
+            <option value="우측">우측</option>
+            <option value="바디">바디</option>
+          </select>
           <label class="upload-label-btn upload-before">
-            📷 시술 전(BEFORE) 찍기/올리기
-            <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'BEFORE', event)" />
+            📷 시술 전(BEFORE) 올리기
+            <input type="file" accept="image/*" multiple style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'BEFORE', event)" />
           </label>
           <label class="upload-label-btn upload-after">
-            📷 시술 후(AFTER) 찍기/올리기
-            <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'AFTER', event)" />
+            📷 시술 후(AFTER) 올리기
+            <input type="file" accept="image/*" multiple style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'AFTER', event)" />
           </label>
         </div>
 
         <div class="photo-grid">${photosHtml || '<div style="font-size:12px; color:var(--muted); grid-column:1/-1;">저장된 사진 없음</div>'}</div>
 
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; padding-top:12px; border-top:1px solid var(--line);">
-          <input type="text" id="baProgInline" value="아미뷰티 1:1 맞춤 케어" placeholder="비교카드 시술명" style="flex:1; min-width:180px;" />
-          <button type="button" class="btn" onclick="generateBACardForCust(${c.id})">✨ 전후 비교카드 1초 만들기</button>
+          <input type="text" id="baProgInline" value="아미뷰티 1:1 맞춤 케어" placeholder="비교카드 시술명" style="flex:1; min-width:170px;" />
+          <button type="button" class="btn" id="aiCompareBtn" onclick="generateAICompareSet(${c.id})">✨ AI 정면·좌·우 비교세트 만들기</button>
+          <button type="button" class="btn btn-outline" onclick="generateBACardForCust(${c.id})">2장 수동 비교</button>
         </div>
 
         <div style="margin-top:14px;">
-          <b style="font-size:13px; display:block; margin-bottom:8px;">생성된 전후 비교카드 (${(c.ba_cards || []).length}장)</b>
+          <b style="font-size:13px; display:block; margin-bottom:8px;">생성된 전후 비교카드 (${filteredCards.length}장)</b>
           ${baHtml || '<div style="font-size:12px; color:var(--muted);">생성된 비교카드 없음</div>'}
         </div>
       </div>
     `;
   }
+
+  window.onRecMethodChange = function () {
+    const m = document.getElementById("recMethod").value;
+    const wrap = document.getElementById("splitPayWrap");
+    if (wrap) wrap.style.display = m === "카드+현금" ? "grid" : "none";
+    if (m === "회원권 차감" || m === "선불액 차감") {
+      const amt = document.getElementById("recAmount");
+      if (amt && m === "회원권 차감") amt.value = 0;
+    }
+  };
+
+  window.syncSplitTotal = function () {
+    const ca = Number(document.getElementById("recCardAmt").value || 0);
+    const ch = Number(document.getElementById("recCashAmt").value || 0);
+    document.getElementById("recAmount").value = ca + ch;
+  };
 
   window.toggleMenuPicker = function () {
     menuPickerOpen = !menuPickerOpen;
@@ -1177,7 +1422,6 @@
     selectedMenuItem = cat.items.find((i) => i.id === id) || selectedMenuItem;
     applyMenuToForm(selectedSessionType);
     renderCustomerDetail();
-    // renderCustomerDetail 직후 입력칸에 채움
     fillFormFromMenu(selectedSessionType);
   };
 
@@ -1214,15 +1458,34 @@
     alert("메모가 저장되었습니다.");
   };
 
+  window.adjustPrepaid = function (cid, mode) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const msg = mode === "add" ? "충전할 선불 금액(원)을 입력하세요:" : mode === "use" ? "차감할 선불 금액(원)을 입력하세요:" : "현재 잔여 선불액(원)을 직접 입력하세요:";
+    const raw = prompt(msg, mode === "set" ? String(c.prepaid || 0) : "100000");
+    if (raw === null) return;
+    const val = Math.max(0, Number(raw.replace(/[^0-9]/g, "")));
+    if (mode === "add") c.prepaid = Number(c.prepaid || 0) + val;
+    else if (mode === "use") c.prepaid = Math.max(0, Number(c.prepaid || 0) - val);
+    else c.prepaid = val;
+    c.prepaid_history = c.prepaid_history || [];
+    c.prepaid_history.unshift({ id: Date.now(), date: todayISO(0), mode, amount: val, balance: c.prepaid });
+    saveState();
+    renderCustomerList();
+    renderCustomerDetail();
+  };
+
   window.saveVisitOrPackage = function (cid) {
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
     const date = document.getElementById("recDate").value || todayISO(0);
     const name = document.getElementById("recName").value.trim();
-    const amount = Number(document.getElementById("recAmount").value || 0);
+    const method = document.getElementById("recMethod").value;
+    const cardAmount = method === "카드+현금" ? Number(document.getElementById("recCardAmt").value || 0) : 0;
+    const cashAmount = method === "카드+현금" ? Number(document.getElementById("recCashAmt").value || 0) : 0;
+    const amount = method === "카드+현금" ? (cardAmount + cashAmount) : Number(document.getElementById("recAmount").value || 0);
     const type = document.getElementById("recType").value;
     const totalSes = Math.max(1, Number(document.getElementById("recTotalSes").value || 1));
-    const method = document.getElementById("recMethod").value;
     const staff = document.getElementById("recStaff").value;
     const memo = document.getElementById("recMemo").value.trim();
 
@@ -1231,14 +1494,19 @@
       return;
     }
 
+    if (method === "선불액 차감" && amount > 0) {
+      c.prepaid = Math.max(0, Number(c.prepaid || 0) - amount);
+    }
+
     c.visits = c.visits || [];
     c.packages = c.packages || [];
+    c.last_visit_date = !c.last_visit_date || date > c.last_visit_date ? date : c.last_visit_date;
 
     if (type === "package") {
-      c.packages.unshift({ id: Date.now(), name, total: totalSes, used: 0, amount, method, date });
-      c.visits.unshift({ id: Date.now() + 1, date, name: `${name} (${totalSes}회 등록)`, amount, method, staff, memo });
+      c.packages.unshift({ id: Date.now(), name, total: totalSes, used: 0, amount, method, date, used_dates: [] });
+      c.visits.unshift({ id: Date.now() + 1, date, name: `${name} (${totalSes}회 등록)`, amount, method, cardAmount, cashAmount, staff, memo });
     } else {
-      c.visits.unshift({ id: Date.now(), date, name, amount, method, staff, memo });
+      c.visits.unshift({ id: Date.now(), date, name, amount, method, cardAmount, cashAmount, staff, memo });
     }
 
     saveState();
@@ -1251,24 +1519,41 @@
     if (!c) return;
     const p = (c.packages || []).find((x) => x.id === pid);
     if (p && p.used < p.total) {
+      const today = todayISO(0);
       p.used += 1;
+      p.used_dates = p.used_dates || [];
+      p.used_dates.push(today);
       c.visits = c.visits || [];
       c.visits.unshift({
         id: Date.now(),
-        date: todayISO(0),
+        date: today,
         name: `${p.name} (${p.used}/${p.total}회차 사용)`,
         amount: 0,
         method: "회원권 차감",
-        staff: "조서윤 대표원장",
+        cardAmount: 0,
+        cashAmount: 0,
+        staff: c.staff || "조서윤 대표원장",
         memo: ""
       });
+      c.last_visit_date = today;
       saveState();
       renderCustomerList();
       renderCustomerDetail();
     }
   };
 
+  window.deletePackage = function (cid, pid) {
+    if (!confirm("이 회원권을 삭제할까요?")) return;
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    c.packages = (c.packages || []).filter((p) => p.id !== pid);
+    saveState();
+    renderCustomerList();
+    renderCustomerDetail();
+  };
+
   window.deleteVisit = function (cid, vid) {
+    if (!confirm("이 방문/결제 기록을 삭제할까요?")) return;
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
     c.visits = (c.visits || []).filter((v) => v.id !== vid);
@@ -1276,8 +1561,202 @@
     renderCustomerDetail();
   };
 
-  // ================= 고객 차트 내 사진첩 · 전후 비교카드 통합 =================
-  function compressPhotoFile(file, maxW = 960, quality = 0.78) {
+  // ================= 7곳 전체 수정 모달 (#editModal) =================
+  window.closeEditModal = function () {
+    document.getElementById("editModal").classList.remove("open");
+  };
+
+  window.openEditCustModal = function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    document.getElementById("editModalBody").innerHTML = `
+      <h3 style="margin-bottom:12px;">✏️ 고객 기본 정보 수정</h3>
+      <div class="grid-2">
+        <div class="field"><label>고객명 *</label><input type="text" id="ecName" value="${escapeHtml(c.name)}" /></div>
+        <div class="field"><label>연락처</label><input type="tel" id="ecPhone" value="${escapeHtml(c.phone)}" /></div>
+        <div class="field"><label>등급</label><input type="text" id="ecGrade" value="${escapeHtml(c.grade || "기본등급")}" /></div>
+        <div class="field"><label>담당자</label><input type="text" id="ecStaff" value="${escapeHtml(c.staff || "조서윤 대표원장")}" /></div>
+        <div class="field"><label>생일</label><input type="text" id="ecBirth" value="${escapeHtml(c.birth || "")}" /></div>
+        <div class="field"><label>홍보 사진동의</label><select id="ecConsent"><option value="1" ${c.photo_consent ? "selected" : ""}>예</option><option value="0" ${!c.photo_consent ? "selected" : ""}>아니오</option></select></div>
+        <div class="field"><label>포인트</label><input type="number" id="ecPoints" value="${Number(c.points || 0)}" /></div>
+        <div class="field"><label>미수금</label><input type="number" id="ecUnpaid" value="${Number(c.unpaid || 0)}" /></div>
+      </div>
+      <div class="field"><label>태그 (쉼표 구분)</label><input type="text" id="ecTags" value="${escapeHtml((c.tags || []).join(", "))}" /></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button class="btn btn-outline" onclick="closeEditModal()">취소</button>
+        <button class="btn" onclick="saveEditCust(${c.id})">저장</button>
+      </div>
+    `;
+    document.getElementById("editModal").classList.add("open");
+  };
+
+  window.saveEditCust = function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const name = document.getElementById("ecName").value.trim();
+    if (!name) return alert("고객명을 입력해 주세요.");
+    c.name = name;
+    c.phone = document.getElementById("ecPhone").value.trim();
+    c.grade = document.getElementById("ecGrade").value.trim() || "기본등급";
+    c.staff = document.getElementById("ecStaff").value.trim();
+    c.birth = document.getElementById("ecBirth").value.trim();
+    c.photo_consent = document.getElementById("ecConsent").value === "1";
+    c.points = Number(document.getElementById("ecPoints").value || 0);
+    c.unpaid = Number(document.getElementById("ecUnpaid").value || 0);
+    c.tags = document.getElementById("ecTags").value.split(",").map((s) => s.trim()).filter(Boolean);
+    saveState();
+    closeEditModal();
+    renderCustomerList();
+    renderCustomerDetail();
+  };
+
+  window.deleteCustomer = function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    if (!confirm(`'${c.name}' 고객 차트를 완전히 삭제할까요? (복구 불가)`)) return;
+    state.customers = state.customers.filter((x) => x.id !== cid);
+    selectedCustId = state.customers.length ? state.customers[0].id : null;
+    saveState();
+    renderChartView();
+  };
+
+  window.openEditPackageModal = function (cid, pid) {
+    const c = state.customers.find((x) => x.id === cid);
+    const p = c && (c.packages || []).find((x) => x.id === pid);
+    if (!p) return;
+    document.getElementById("editModalBody").innerHTML = `
+      <h3 style="margin-bottom:12px;">✏️ 회원권(횟수권) 수정</h3>
+      <div class="field"><label>회원권명</label><input type="text" id="epName" value="${escapeHtml(p.name)}" /></div>
+      <div class="grid-3">
+        <div class="field"><label>총 횟수</label><input type="number" id="epTotal" value="${Number(p.total || 1)}" min="1" /></div>
+        <div class="field"><label>사용 횟수</label><input type="number" id="epUsed" value="${Number(p.used || 0)}" min="0" /></div>
+        <div class="field"><label>결제 금액</label><input type="number" id="epAmt" value="${Number(p.amount || 0)}" /></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>등록일</label><input type="date" id="epDate" value="${escapeHtml(p.date || todayISO(0))}" /></div>
+        <div class="field"><label>결제수단</label><input type="text" id="epMethod" value="${escapeHtml(p.method || "카드")}" /></div>
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button class="btn btn-outline" onclick="closeEditModal()">취소</button>
+        <button class="btn" onclick="saveEditPackage(${cid}, ${pid})">저장</button>
+      </div>
+    `;
+    document.getElementById("editModal").classList.add("open");
+  };
+
+  window.saveEditPackage = function (cid, pid) {
+    const c = state.customers.find((x) => x.id === cid);
+    const p = c && (c.packages || []).find((x) => x.id === pid);
+    if (!p) return;
+    p.name = document.getElementById("epName").value.trim() || p.name;
+    p.total = Math.max(1, Number(document.getElementById("epTotal").value || 1));
+    p.used = Math.max(0, Math.min(p.total, Number(document.getElementById("epUsed").value || 0)));
+    p.amount = Number(document.getElementById("epAmt").value || 0);
+    p.date = document.getElementById("epDate").value || p.date;
+    p.method = cleanMethodName(document.getElementById("epMethod").value);
+    saveState();
+    closeEditModal();
+    renderCustomerList();
+    renderCustomerDetail();
+  };
+
+  window.openEditVisitModal = function (cid, vid) {
+    const c = state.customers.find((x) => x.id === cid);
+    const v = c && (c.visits || []).find((x) => x.id === vid);
+    if (!v) return;
+    const m = cleanMethodName(v.method);
+    document.getElementById("editModalBody").innerHTML = `
+      <h3 style="margin-bottom:12px;">✏️ 방문 · 시술 · 결제 기록 수정</h3>
+      <div class="grid-2">
+        <div class="field"><label>날짜</label><input type="date" id="evDate" value="${escapeHtml(v.date || todayISO(0))}" /></div>
+        <div class="field"><label>시술명</label><input type="text" id="evName" value="${escapeHtml(v.name)}" /></div>
+        <div class="field"><label>총 금액(원)</label><input type="number" id="evAmt" value="${Number(v.amount || 0)}" /></div>
+        <div class="field">
+          <label>결제수단</label>
+          <select id="evMethod" onchange="document.getElementById('evSplit').style.display = this.value === '카드+현금' ? 'grid' : 'none'">
+            ${["카드", "현금", "계좌이체", "네이버페이", "카드+현금", "회원권 차감", "선불액 차감"].map((opt) => `<option value="${opt}" ${m === opt ? "selected" : ""}>${opt}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      <div id="evSplit" class="grid-2" style="display:${m === "카드+현금" ? "grid" : "none"}; margin-bottom:10px;">
+        <div class="field"><label>카드 금액</label><input type="number" id="evCardAmt" value="${Number(v.cardAmount || 0)}" /></div>
+        <div class="field"><label>현금 금액</label><input type="number" id="evCashAmt" value="${Number(v.cashAmount || 0)}" /></div>
+      </div>
+      <div class="field"><label>담당 원장</label><input type="text" id="evStaff" value="${escapeHtml(v.staff || "")}" /></div>
+      <div class="field"><label>관리 메모</label><textarea id="evMemo" class="big-memo" rows="3">${escapeHtml(v.memo || "")}</textarea></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button class="btn btn-outline" onclick="closeEditModal()">취소</button>
+        <button class="btn" onclick="saveEditVisit(${cid}, ${vid})">저장</button>
+      </div>
+    `;
+    document.getElementById("editModal").classList.add("open");
+  };
+
+  window.saveEditVisit = function (cid, vid) {
+    const c = state.customers.find((x) => x.id === cid);
+    const v = c && (c.visits || []).find((x) => x.id === vid);
+    if (!v) return;
+    v.date = document.getElementById("evDate").value || v.date;
+    v.name = document.getElementById("evName").value.trim() || v.name;
+    v.method = document.getElementById("evMethod").value;
+    if (v.method === "카드+현금") {
+      v.cardAmount = Number(document.getElementById("evCardAmt").value || 0);
+      v.cashAmount = Number(document.getElementById("evCashAmt").value || 0);
+      v.amount = v.cardAmount + v.cashAmount;
+    } else {
+      v.cardAmount = 0;
+      v.cashAmount = 0;
+      v.amount = Number(document.getElementById("evAmt").value || 0);
+    }
+    v.staff = document.getElementById("evStaff").value.trim();
+    v.memo = document.getElementById("evMemo").value.trim();
+    saveState();
+    closeEditModal();
+    renderCustomerDetail();
+  };
+
+  window.openEditBACardModal = function (cid, cardId) {
+    const c = state.customers.find((x) => x.id === cid);
+    const b = c && (c.ba_cards || []).find((x) => x.id === cardId);
+    if (!b) return;
+    document.getElementById("editModalBody").innerHTML = `
+      <h3 style="margin-bottom:12px;">✏️ 전후 비교카드 정보 수정</h3>
+      <div class="field"><label>시술명 / 제목</label><input type="text" id="ebProg" value="${escapeHtml(b.prog)}" /></div>
+      <div class="grid-2">
+        <div class="field"><label>각도 라벨</label><input type="text" id="ebAngle" value="${escapeHtml(b.angle || "")}" placeholder="예: 정면 전체" /></div>
+        <div class="field"><label>날짜</label><input type="date" id="ebDate" value="${escapeHtml(b.date || todayISO(0))}" /></div>
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button class="btn btn-outline" onclick="closeEditModal()">취소</button>
+        <button class="btn" onclick="saveEditBACard(${cid}, ${cardId})">저장</button>
+      </div>
+    `;
+    document.getElementById("editModal").classList.add("open");
+  };
+
+  window.saveEditBACard = function (cid, cardId) {
+    const c = state.customers.find((x) => x.id === cid);
+    const b = c && (c.ba_cards || []).find((x) => x.id === cardId);
+    if (!b) return;
+    b.prog = document.getElementById("ebProg").value.trim() || b.prog;
+    b.angle = document.getElementById("ebAngle").value.trim();
+    b.date = document.getElementById("ebDate").value || b.date;
+    saveState();
+    closeEditModal();
+    renderCustomerDetail();
+  };
+
+  window.deleteBACard = function (cid, cardId) {
+    if (!confirm("이 비교카드를 삭제할까요?")) return;
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    c.ba_cards = (c.ba_cards || []).filter((x) => x.id !== cardId);
+    saveState();
+    renderCustomerDetail();
+  };
+
+  // ================= 고객 사진첩 업로드 · 확대 뷰어 · AI 3각도 정렬 =================
+  function compressPhotoFile(file, maxW = 1280, quality = 0.84) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = reject;
@@ -1301,20 +1780,24 @@
   }
 
   window.handleCustPhotoUpload = async function (cid, tag, event) {
-    const file = event.target.files && event.target.files[0];
-    if (!file) return;
+    const files = Array.from(event.target.files || []);
+    if (!files.length) return;
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
+    const angle = (document.getElementById("photoAngleSel") && document.getElementById("photoAngleSel").value) || "";
+    const targetDate = selectedVisitDate !== "ALL" ? selectedVisitDate : todayISO(0);
     try {
-      setCloudBadge("☁️ 사진 클라우드 업로드 중...");
-      const compressedUrl = await compressPhotoFile(file);
-      const cloudUrl = await uploadMediaToCloud(compressedUrl, "jpg");
-      const newPhoto = { id: Date.now(), tag, date: todayISO(0), url: cloudUrl };
+      setCloudBadge(`☁️ 사진 ${files.length}장 업로드 중...`);
       c.photos = c.photos || [];
-      c.photos.unshift(newPhoto);
+      for (let i = 0; i < files.length; i++) {
+        const compressedUrl = await compressPhotoFile(files[i]);
+        const cloudUrl = await uploadMediaToCloud(compressedUrl, "jpg");
+        const newPhoto = { id: Date.now() + i, tag, angle, date: targetDate, url: cloudUrl };
+        c.photos.unshift(newPhoto);
+        if (tag === "BEFORE") pickedBeforeId = newPhoto.id;
+        if (tag === "AFTER") pickedAfterId = newPhoto.id;
+      }
       saveState();
-      if (tag === "BEFORE") pickedBeforeId = newPhoto.id;
-      if (tag === "AFTER") pickedAfterId = newPhoto.id;
       renderCustomerDetail();
     } catch (err) {
       alert("사진 업로드 중 오류가 발생했습니다: " + (err.message || err));
@@ -1322,22 +1805,160 @@
   };
 
   window.togglePhotoPick = function (pid, tag) {
-    if (tag === "BEFORE") {
-      pickedBeforeId = pickedBeforeId === pid ? null : pid;
-    } else {
-      pickedAfterId = pickedAfterId === pid ? null : pid;
-    }
+    if (tag === "BEFORE") pickedBeforeId = pickedBeforeId === pid ? null : pid;
+    else pickedAfterId = pickedAfterId === pid ? null : pid;
     renderCustomerDetail();
   };
 
   window.deleteCustPhoto = function (cid, pid) {
+    if (!confirm("이 사진을 삭제할까요?")) return;
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
     c.photos = (c.photos || []).filter((p) => p.id !== pid);
     if (pickedBeforeId === pid) pickedBeforeId = null;
     if (pickedAfterId === pid) pickedAfterId = null;
     saveState();
+    closePhotoViewer();
     renderCustomerDetail();
+  };
+
+  // 전체화면 사진 확대 뷰어 모달
+  window.openPhotoViewer = function (cid, kind, itemId) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const list = kind === "photo"
+      ? (c.photos || []).map((p) => ({ kind: "photo", cid, id: p.id, url: p.url, title: `${p.tag}${p.angle ? " · " + p.angle : ""}`, date: p.date, raw: p }))
+      : (c.ba_cards || []).map((b) => ({ kind: "ba", cid, id: b.id, url: b.url, title: `${b.prog}${b.angle ? " (" + b.angle + ")" : ""}`, date: b.date, raw: b }));
+    photoViewerList = list;
+    const idx = list.findIndex((x) => x.id === itemId);
+    photoViewerIdx = idx >= 0 ? idx : 0;
+    photoZoomed = false;
+    renderPhotoViewerModal();
+    document.getElementById("photoViewerModal").classList.add("open");
+  };
+
+  function renderPhotoViewerModal() {
+    const item = photoViewerList[photoViewerIdx];
+    if (!item) return;
+    const editBtn = item.kind === "photo"
+      ? `<button type="button" class="btn btn-sm btn-outline" onclick="openEditPhotoModal(${item.cid}, ${item.id})">✏️ 수정</button>
+         <button type="button" class="btn btn-sm btn-danger" onclick="deleteCustPhoto(${item.cid}, ${item.id})">🗑 삭제</button>`
+      : `<button type="button" class="btn btn-sm btn-kakao" onclick="shareBACard(${item.cid}, ${item.id})">💬 카톡 보내기</button>
+         <button type="button" class="btn btn-sm btn-outline" onclick="closePhotoViewer(); openEditBACardModal(${item.cid}, ${item.id})">✏️ 수정</button>
+         <button type="button" class="btn btn-sm btn-danger" onclick="closePhotoViewer(); deleteBACard(${item.cid}, ${item.id})">🗑 삭제</button>`;
+
+    document.getElementById("photoViewerBody").innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+        <b>${escapeHtml(item.title)} (${escapeHtml(item.date || "")})</b>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-outline" onclick="togglePhotoZoom()">${photoZoomed ? "🔍 원래 크기" : "🔍 크게 확대"}</button>
+          <a class="btn btn-sm btn-outline" href="${item.url}" download="amibeauty_${item.id}.jpg">📱 폰에 저장</a>
+          ${editBtn}
+          <button type="button" class="btn btn-sm" onclick="closePhotoViewer()">닫기</button>
+        </div>
+      </div>
+      <div class="zoom-wrap">
+        <img src="${item.url}" class="${photoZoomed ? "zoomed" : ""}" onclick="togglePhotoZoom()" alt="확대 사진" />
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <button type="button" class="btn btn-outline" onclick="stepPhotoViewer(-1)">◀ 이전</button>
+        <span style="font-size:12px; color:var(--muted);">${photoViewerIdx + 1} / ${photoViewerList.length} (사진 터치 시 확대/축소)</span>
+        <button type="button" class="btn btn-outline" onclick="stepPhotoViewer(1)">다음 ▶</button>
+      </div>
+    `;
+  }
+
+  window.togglePhotoZoom = function () {
+    photoZoomed = !photoZoomed;
+    renderPhotoViewerModal();
+  };
+
+  window.stepPhotoViewer = function (dir) {
+    if (!photoViewerList.length) return;
+    photoViewerIdx = (photoViewerIdx + dir + photoViewerList.length) % photoViewerList.length;
+    photoZoomed = false;
+    renderPhotoViewerModal();
+  };
+
+  window.closePhotoViewer = function () {
+    document.getElementById("photoViewerModal").classList.remove("open");
+  };
+
+  window.openEditPhotoModal = function (cid, pid) {
+    const c = state.customers.find((x) => x.id === cid);
+    const p = c && (c.photos || []).find((x) => x.id === pid);
+    if (!p) return;
+    closePhotoViewer();
+    document.getElementById("editModalBody").innerHTML = `
+      <h3 style="margin-bottom:12px;">✏️ 사진 정보 수정</h3>
+      <div class="grid-3">
+        <div class="field"><label>구분</label><select id="epTag"><option value="BEFORE" ${p.tag === "BEFORE" ? "selected" : ""}>BEFORE</option><option value="AFTER" ${p.tag === "AFTER" ? "selected" : ""}>AFTER</option></select></div>
+        <div class="field"><label>각도</label><input type="text" id="epAngle" value="${escapeHtml(p.angle || "")}" placeholder="정면/좌측/우측" /></div>
+        <div class="field"><label>날짜</label><input type="date" id="epPDate" value="${escapeHtml(p.date || todayISO(0))}" /></div>
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button class="btn btn-outline" onclick="closeEditModal()">취소</button>
+        <button class="btn" onclick="saveEditPhoto(${cid}, ${pid})">저장</button>
+      </div>
+    `;
+    document.getElementById("editModal").classList.add("open");
+  };
+
+  window.saveEditPhoto = function (cid, pid) {
+    const c = state.customers.find((x) => x.id === cid);
+    const p = c && (c.photos || []).find((x) => x.id === pid);
+    if (!p) return;
+    p.tag = document.getElementById("epTag").value;
+    p.angle = document.getElementById("epAngle").value.trim();
+    p.date = document.getElementById("epPDate").value || p.date;
+    saveState();
+    closeEditModal();
+    renderCustomerDetail();
+  };
+
+  // 옆방 AI 68점 얼굴 랜드마크 정면·좌·우 비교세트 생성
+  window.generateAICompareSet = async function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const photos = c.photos || [];
+    const beforeUrls = photos.filter((p) => p.tag === "BEFORE").map((p) => p.url);
+    const afterUrls = photos.filter((p) => p.tag === "AFTER").map((p) => p.url);
+    if (!beforeUrls.length || !afterUrls.length) {
+      alert("시술 전(BEFORE) 사진과 시술 후(AFTER) 사진을 각각 1장 이상 올려주세요.");
+      return;
+    }
+    const prog = (document.getElementById("baProgInline").value || "").trim() || "아미뷰티 1:1 맞춤 케어";
+    const btn = document.getElementById("aiCompareBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "AI 정면·좌·우 정렬 생성 중..."; }
+    try {
+      const res = await fetch(`${ICLOUD_API_BASE}/crm/ai-compare`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: state.pin || "7972", beforeUrls, afterUrls, prog })
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      const cards = data.cards || [];
+      if (!cards.length) throw new Error("생성된 비교사진이 없습니다.");
+      c.ba_cards = c.ba_cards || [];
+      const today = todayISO(0);
+      cards.reverse().forEach((item, idx) => {
+        c.ba_cards.unshift({
+          id: Date.now() + idx,
+          prog,
+          angle: item.angle || "AI 정렬",
+          url: `${ICLOUD_API_BASE}${item.url}`,
+          date: today
+        });
+      });
+      saveState();
+      renderCustomerDetail();
+      alert(`AI 정면·좌·우 정렬 비교사진 ${cards.length}장이 생성되었습니다!`);
+    } catch (err) {
+      alert("AI 비교세트 생성 중 오류가 발생했습니다: " + (err.message || err));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "✨ AI 정면·좌·우 비교세트 만들기"; }
+    }
   };
 
   function drawCover(ctx, img, x, y, w, h) {
@@ -1405,7 +2026,6 @@
     renderCustomerDetail();
   };
 
-  // ================= 무료 2초 카톡 공유 (Web Share API + PC 폴백) =================
   window.shareBACard = async function (cid, cardId) {
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
@@ -1433,7 +2053,6 @@
         });
         return;
       }
-      // PC 등 Web Share 미지원 환경: 자동 다운로드 + 안내
       const a = document.createElement("a");
       a.href = card.url;
       a.download = fileName;
@@ -1445,82 +2064,7 @@
     }
   };
 
-  // ================= 오늘의 손님 원클릭 대시보드 =================
-  function findOrCreateCustomerByTitle(fullTitle) {
-    const guessed = guessNameFromTitle(fullTitle) || fullTitle;
-    let cust = state.customers.find(
-      (c) => guessed && (c.name === guessed || fullTitle.includes(c.name))
-    );
-    if (!cust) {
-      cust = normalizeCustomer({
-        id: Date.now(),
-        name: guessed,
-        phone: "연락처 미등록",
-        memo: `예약 메모: ${fullTitle}`
-      });
-      state.customers.unshift(cust);
-      saveState();
-    }
-    return cust;
-  }
-
-  window.quickActionToday = function (fullTitle, action) {
-    const guessed = guessNameFromTitle(fullTitle) || fullTitle;
-    if (action === "consent") {
-      document.getElementById("cName").value = guessed;
-      switchView("consent");
-      return;
-    }
-    const cust = findOrCreateCustomerByTitle(fullTitle);
-    selectedCustId = cust.id;
-    switchView("chart");
-    if (action === "photo") {
-      setTimeout(() => {
-        const el = document.querySelector(".upload-before");
-        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 150);
-    }
-  };
-
-  function renderTodayGuests() {
-    const box = document.getElementById("todayGuestsBox");
-    if (!box) return;
-    const today = todayISO(0);
-    const icToday = icloudEvents
-      .filter((e) => e.date === today)
-      .map((e) => ({ time: e.allDay ? "종일" : e.startTime, title: e.title, sub: "iCloud 직장" }));
-    const locToday = (state.bookings || [])
-      .filter((b) => b.date === today)
-      .map((b) => ({ time: `${String(b.hour).padStart(2, "0")}:00`, title: `${b.name} ${b.title}`, sub: b.staff }));
-    const list = [...icToday, ...locToday].sort((a, b) => a.time.localeCompare(b.time));
-
-    const cardsHtml = list
-      .map(
-        (g) => `
-      <div class="today-card">
-        <div>
-          <span style="font-size:11px; color:#b52b4f; font-weight:700;">${escapeHtml(g.time)} · ${escapeHtml(g.sub)}</span>
-          <b style="display:block; font-size:15px; color:var(--taupe-dark); margin-top:2px;">${escapeHtml(g.title)}</b>
-        </div>
-        <div class="today-actions">
-          <button type="button" class="btn btn-sm btn-outline" onclick="quickActionToday('${escapeHtml(g.title)}', 'consent')">✍️ 동의서</button>
-          <button type="button" class="btn btn-sm" onclick="quickActionToday('${escapeHtml(g.title)}', 'chart')">👤 차트·결제</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="quickActionToday('${escapeHtml(g.title)}', 'photo')">📷 사진</button>
-        </div>
-      </div>`
-      )
-      .join("");
-
-    box.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-        <h3 style="font-size:17px; color:var(--taupe-dark);">☀️ 오늘의 손님 (${today} · ${list.length}명)</h3>
-        <span style="font-size:12px; color:var(--muted);">이름 옆 버튼을 누르면 동의서·차트·사진으로 바로 이동합니다</span>
-      </div>
-      ${list.length ? `<div class="today-list">${cardsHtml}</div>` : '<p style="font-size:13px; color:var(--muted); margin-top:10px;">오늘 등록된 예약이 없습니다.</p>'}
-    `;
-  }
-
-  // ================= 상담 포트폴리오 (시술별 · 기계별 전후사진) =================
+  // ================= 상담 포트폴리오 (수정 · 삭제 지원) =================
   const DEFAULT_PORTFOLIO = [
     { id: "pf1", title: "이중턱 · 턱선 V라인 집중", cat: "이중턱·턱선", dev: "티리온X 온다", img: "assets/portfolio/ai_front_lower.jpg", note: "AI 68점 정밀 정렬 · 하관 이중턱 라인 변화 비교" },
     { id: "pf2", title: "정면 얼굴 전체 윤곽 리프팅", cat: "리프팅·윤곽", dev: "티리온X 온다", img: "assets/portfolio/ai_front_full.jpg", note: "정면 눈높이·턱선 비율 자동 정렬 전후 비교" },
@@ -1560,8 +2104,7 @@
 
     document.getElementById("pfGrid").innerHTML =
       list
-        .map(
-          (item) => `
+        .map((item) => `
       <div class="pf-card" onclick="openPfViewer('${item.id}')">
         <img src="${item.img}" alt="${escapeHtml(item.title)}" />
         <div class="pf-card-body">
@@ -1572,8 +2115,7 @@
           <b>${escapeHtml(item.title)}</b>
           <span style="font-size:12px; color:var(--muted);">${escapeHtml(item.note)}</span>
         </div>
-      </div>`
-        )
+      </div>`)
         .join("") || '<div class="card" style="grid-column:1/-1; text-align:center; color:var(--muted);">선택한 조건의 상담 사진이 없습니다.</div>';
   };
 
@@ -1603,7 +2145,7 @@
           <span class="pf-tag" style="background:#fdf0f3; color:#b52b4f;">${escapeHtml(item.dev)}</span>
         </div>
         <div style="display:flex; gap:6px;">
-          ${isCustom ? `<button type="button" class="btn btn-sm btn-danger" onclick="deleteCustomPortfolio('${item.id}')">삭제</button>` : ""}
+          ${isCustom ? `<button type="button" class="btn btn-sm btn-outline" onclick="openEditPortfolioModal('${item.id}')">✏️ 수정</button><button type="button" class="btn btn-sm btn-danger" onclick="deleteCustomPortfolio('${item.id}')">🗑 삭제</button>` : ""}
           <button type="button" class="btn btn-sm btn-outline" onclick="closePfViewer()">닫기</button>
         </div>
       </div>
@@ -1657,7 +2199,40 @@
     renderPortfolioView();
   };
 
+  window.openEditPortfolioModal = function (id) {
+    const item = (state.portfolio || []).find((x) => x.id === id);
+    if (!item) return;
+    closePfViewer();
+    document.getElementById("editModalBody").innerHTML = `
+      <h3 style="margin-bottom:12px;">✏️ 상담 포트폴리오 수정</h3>
+      <div class="field"><label>제목</label><input type="text" id="epfTitle" value="${escapeHtml(item.title)}" /></div>
+      <div class="grid-2">
+        <div class="field"><label>부위 · 시술별</label><input type="text" id="epfCat" value="${escapeHtml(item.cat)}" /></div>
+        <div class="field"><label>기계 · 장비별</label><input type="text" id="epfDev" value="${escapeHtml(item.dev)}" /></div>
+      </div>
+      <div class="field"><label>상담 설명</label><input type="text" id="epfNote" value="${escapeHtml(item.note)}" /></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button class="btn btn-outline" onclick="closeEditModal()">취소</button>
+        <button class="btn" onclick="saveEditPortfolio('${id}')">저장</button>
+      </div>
+    `;
+    document.getElementById("editModal").classList.add("open");
+  };
+
+  window.saveEditPortfolio = function (id) {
+    const item = (state.portfolio || []).find((x) => x.id === id);
+    if (!item) return;
+    item.title = document.getElementById("epfTitle").value.trim() || item.title;
+    item.cat = document.getElementById("epfCat").value.trim() || item.cat;
+    item.dev = document.getElementById("epfDev").value.trim() || item.dev;
+    item.note = document.getElementById("epfNote").value.trim();
+    saveState();
+    closeEditModal();
+    renderPortfolioView();
+  };
+
   window.deleteCustomPortfolio = function (id) {
+    if (!confirm("이 상담 사진을 삭제할까요?")) return;
     state.portfolio = (state.portfolio || []).filter((x) => x.id !== id);
     saveState();
     closePfViewer();
@@ -1675,22 +2250,26 @@
     let todayTotal = 0;
     let monthTotal = 0;
     let allTotal = 0;
-    const byMethod = { "카드(NPC-1000)": 0, "네이버페이": 0, "계좌이체": 0, "현금": 0 };
+    const byMethod = { "카드": 0, "현금": 0, "계좌이체": 0, "네이버페이": 0 };
     const byStaff = {};
 
     const todayMs = parseLocalISO(today).getTime();
     const followups = [];
 
     state.customers.forEach((c) => {
-      let lastDate = "";
+      let lastDate = c.last_visit_date || "";
       (c.visits || []).forEach((v) => {
         const amt = Number(v.amount) || 0;
         allTotal += amt;
         if (v.date === today) todayTotal += amt;
         if ((v.date || "").startsWith(ym)) {
           monthTotal += amt;
-          if (Object.prototype.hasOwnProperty.call(byMethod, v.method)) {
-            byMethod[v.method] += amt;
+          const m = cleanMethodName(v.method);
+          if (m === "카드+현금") {
+            byMethod["카드"] += Number(v.cardAmount || 0);
+            byMethod["현금"] += Number(v.cashAmount || 0);
+          } else if (Object.prototype.hasOwnProperty.call(byMethod, m)) {
+            byMethod[m] += amt;
           }
           const st = v.staff || "미지정";
           byStaff[st] = (byStaff[st] || 0) + 1;
@@ -1700,7 +2279,7 @@
 
       const rem = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
       const daysDiff = lastDate ? Math.floor((todayMs - parseLocalISO(lastDate).getTime()) / 86400000) : 0;
-      if (rem === 1 || (lastDate && daysDiff >= 14)) {
+      if (rem === 1 || (lastDate && daysDiff >= 14 && daysDiff <= 180)) {
         const reason = rem === 1 ? "잔여 회원권 1회" : `마지막 방문 ${daysDiff}일 경과`;
         followups.push({ name: c.name, phone: c.phone, reason, id: c.id });
       }
@@ -1727,20 +2306,19 @@
     `;
 
     const fHtml = followups
-      .map(
-        (f) => `
+      .slice(0, 50)
+      .map((f) => `
       <div class="visit-row">
-        <div><b>${escapeHtml(f.name)}</b> (${escapeHtml(f.phone)}) <span class="badge b-no" style="margin-left:6px;">${escapeHtml(f.reason)}</span></div>
+        <div><b>${escapeHtml(f.name)}</b> (${escapeHtml(f.phone || "-")}) <span class="badge b-no" style="margin-left:6px;">${escapeHtml(f.reason)}</span></div>
         <div style="display:flex; gap:6px;">
           <button type="button" class="btn btn-sm btn-outline" onclick="copyFollowupMsg('${escapeHtml(f.name)}')">멘트 복사</button>
           <button type="button" class="btn btn-sm" onclick="jumpToCustomer(${f.id})">차트</button>
         </div>
-      </div>`
-      )
+      </div>`)
       .join("");
 
     fBox.innerHTML = `
-      <h3 style="margin-bottom:10px;">🔔 연락할 손님 (재방문 · 잔여 1회 알림)</h3>
+      <h3 style="margin-bottom:10px;">🔔 연락할 손님 (${followups.length}명)</h3>
       ${fHtml || '<p style="font-size:13px; color:var(--muted);">현재 재방문 안내 대상 고객이 없습니다.</p>'}
     `;
   }
@@ -1794,7 +2372,6 @@
   };
 
   function renderAll() {
-    renderTodayGuests();
     renderCalendar();
     renderPortfolioView();
     renderChartView();

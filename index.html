@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=2.4" />
+  <link rel="stylesheet" href="app.css?v=2.5" />
 </head>
 <body>
   <!-- ================= 로그인 잠금 화면 ================= -->
@@ -29,11 +29,11 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v2.4</span>
+            <span>CLOUD EDITION v2.5</span>
           </div>
         </div>
         <nav class="side-nav">
-          <button class="side-btn active" data-view="calendar" onclick="switchView('calendar')">📅 예약 · 오늘</button>
+          <button class="side-btn active" data-view="calendar" onclick="switchView('calendar')">📅 예약 캘린더</button>
           <button class="side-btn" data-view="portfolio" onclick="switchView('portfolio')">🖼 상담 포트폴리오</button>
           <button class="side-btn" data-view="consent" onclick="switchView('consent')">✍️ 전자 동의서</button>
           <button class="side-btn" data-view="chart" onclick="switchView('chart')">👤 고객 차트</button>
@@ -47,10 +47,8 @@
     </aside>
 
     <main class="main-area">
-      <!-- 1. 오늘의 손님 + 주간 예약 캘린더 -->
+      <!-- 1. 주간 예약 캘린더 (오늘의 손님 박스 제거) -->
       <section id="view-calendar" class="tab-view active">
-        <div id="todayGuestsBox" class="card" style="margin-bottom:18px;"></div>
-
         <div class="page-head">
           <div>
             <h2>주간 예약 캘린더</h2>
@@ -125,7 +123,7 @@
               <button type="button" class="d-tab" data-diag="body" onclick="switchDiagram('body')">바디 (앞·뒤)</button>
             </div>
             <div class="diagram-stage" id="diagramStage">
-              <img id="diagBgImg" src="assets/diagram_face.png?v=2.4" alt="시술 부위 도안" />
+              <img id="diagBgImg" src="assets/diagram_face.png?v=2.5" alt="시술 부위 도안" />
               <canvas id="diagramCanvas" width="360" height="480"></canvas>
             </div>
             <div class="diagram-tools">
@@ -182,7 +180,7 @@
         </form>
       </section>
 
-      <!-- 4. 고객 차트 · 자유 결제/이력 · 사진첩 통합 -->
+      <!-- 4. 고객 차트 · 자유 결제/이력 · 선불/횟수권 · 사진첩 통합 -->
       <section id="view-chart" class="tab-view">
         <div class="page-head">
           <div>
@@ -193,10 +191,12 @@
         </div>
         <div class="crm-split">
           <div class="card">
-            <div style="display:flex; gap:6px; margin-bottom:12px;">
-              <input type="text" id="custSearch" placeholder="이름 또는 연락처 검색..." oninput="renderCustomerList()" />
+            <div style="display:flex; gap:6px; margin-bottom:10px;">
+              <input type="text" id="custSearch" placeholder="이름·연락처·메모·태그 검색..." oninput="resetCustPageAndRender()" />
               <button class="btn" style="white-space:nowrap;" onclick="openQuickCustModal()">+ 추가</button>
             </div>
+            <div id="custFilterBar" class="cust-filter-bar"></div>
+            <div id="custCountInfo" style="font-size:11px; color:var(--muted); margin-bottom:8px;"></div>
             <div id="custList"></div>
           </div>
           <div class="card" id="custDetail">
@@ -217,7 +217,7 @@
             <input type="text" id="newPinInput" placeholder="새 비밀번호 (숫자 4~8자리)" />
             <button class="btn" onclick="changePin()">변경</button>
           </div>
-          <p style="font-size:12px; color:var(--muted); margin-top:8px;">※ iCloud 캘린더 암호화 복호화 키는 기본 PIN(7972) 기준으로 동기화됩니다.</p>
+          <p style="font-size:12px; color:var(--muted); margin-top:8px;">※ iCloud 캘린더 동기화 PIN과 동일하게 연동됩니다.</p>
         </div>
         <div class="card">
           <h3 style="margin-bottom:10px;">데이터 백업 / 복원</h3>
@@ -227,11 +227,10 @@
           </div>
         </div>
         <div class="card">
-          <h3 style="margin-bottom:10px;">iCloud 「직장」 캘린더 · 나이스 NPC-1000 안내</h3>
+          <h3 style="margin-bottom:10px;">iCloud 「직장」 캘린더 · 클라우드 저장소 안내</h3>
           <p style="font-size:13px; color:var(--muted); line-height:1.8;">
-            • <strong>iCloud 직장 캘린더 자동 연동</strong>: 연결된 공개 캘린더가 15분 간격으로 자동 동기화되며, 상단 <code>🔄 새로고침</code>으로 최신 동기화 내역을 불러옵니다.<br />
-            • <strong>다중 기기 실시간 공유</strong>: 현재는 기기별 저장(브라우저)이며, 무료 Supabase 연결 시 아이패드·원장님 폰·PC가 1초 실시간 공유됩니다.<br />
-            • <strong>나이스 NPC-1000 포스 연동</strong>: 카운터 PC에 나이스 <code>NVCAT</code> 설치 후 결제 버튼에 직접 연결 가능합니다.
+            • <strong>iCloud 직장 캘린더 실시간 양방향 연동</strong>: 등록 · 수정 · 삭제 모두 원장님 아이폰 iCloud 캘린더에 즉시 반영됩니다.<br />
+            • <strong>무제한 클라우드 DB/사진 저장소</strong>: 아이폰·아이패드·PC 어느 기기에서 열어도 5MB 제한 없이 실시간 동기화됩니다.
           </p>
         </div>
       </section>
@@ -239,7 +238,7 @@
 
     <!-- 모바일 하단 5탭 바 -->
     <nav class="mobile-nav">
-      <button class="active" data-view="calendar" onclick="switchView('calendar')"><span>📅</span>예약·오늘</button>
+      <button class="active" data-view="calendar" onclick="switchView('calendar')"><span>📅</span>예약캘린더</button>
       <button data-view="portfolio" onclick="switchView('portfolio')"><span>🖼</span>상담사진</button>
       <button data-view="consent" onclick="switchView('consent')"><span>✍️</span>동의서</button>
       <button data-view="chart" onclick="switchView('chart')"><span>👤</span>차트</button>
@@ -247,12 +246,12 @@
     </nav>
   </div>
 
-  <!-- iCloud 직장 예약 추가 모달 -->
+  <!-- iCloud 직장 예약 추가 / 수정 겸용 모달 -->
   <div id="bookingModal" class="modal-bg" onclick="if(event.target===this) closeBookingModal()">
     <div class="modal-panel">
-      <h3 style="margin-bottom:14px;">새 iCloud 「직장」 예약 등록</h3>
-      <div class="field"><label>고객명 *</label><input type="text" id="bkName" placeholder="예: 이민지" /></div>
-      <div class="field"><label>시술/메모</label><input type="text" id="bkTitle" placeholder="예: 팔2회차 40만줄" /></div>
+      <h3 id="bkModalTitle" style="margin-bottom:14px;">새 iCloud 「직장」 예약 등록</h3>
+      <div class="field"><label>고객명 · 예약 제목 *</label><input type="text" id="bkName" placeholder="예: 이민지 팔2회차 40만줄" /></div>
+      <div class="field"><label>시술/메모 (선택)</label><input type="text" id="bkTitle" placeholder="예: 담당 원장 / 특이사항" /></div>
       <div class="grid-3">
         <div class="field"><label>날짜</label><input type="date" id="bkDate" /></div>
         <div class="field"><label>시작 시</label><select id="bkHour"></select></div>
@@ -278,7 +277,7 @@
     </div>
   </div>
 
-  <!-- iCloud 일정 상세 / 고객 차트 연결 모달 -->
+  <!-- iCloud 일정 상세 / 수정 / 삭제 / 고객 차트 연결 모달 -->
   <div id="eventDetailModal" class="modal-bg" onclick="if(event.target===this) closeEventModal()">
     <div class="modal-panel" id="eventDetailBody"></div>
   </div>
@@ -289,12 +288,22 @@
       <h3 style="margin-bottom:14px;">고객 간편 등록</h3>
       <div class="field"><label>고객명 *</label><input type="text" id="qName" placeholder="성함 입력" /></div>
       <div class="field"><label>연락처</label><input type="tel" id="qPhone" placeholder="010-0000-0000 (미입력 시 임시 생성)" /></div>
-      <div class="field"><label>메모</label><input type="text" id="qMemo" placeholder="예: 당근 온다 10만줄 상담" /></div>
+      <div class="field"><label>메모</label><textarea id="qMemo" rows="3" placeholder="예: 당근 온다 10만줄 상담"></textarea></div>
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
         <button class="btn btn-outline" onclick="closeQuickCustModal()">취소</button>
         <button class="btn" onclick="saveQuickCust()">등록 후 차트 열기</button>
       </div>
     </div>
+  </div>
+
+  <!-- 공통 수정 모달 (고객정보 / 회원권 / 방문결제 / 선불액 / 포트폴리오 / 비교카드) -->
+  <div id="editModal" class="modal-bg" onclick="if(event.target===this) closeEditModal()">
+    <div class="modal-panel" id="editModalBody"></div>
+  </div>
+
+  <!-- 고객 사진첩 · 비교카드 전체화면 확대 뷰어 모달 -->
+  <div id="photoViewerModal" class="modal-bg" onclick="if(event.target===this) closePhotoViewer()">
+    <div class="modal-panel pf-viewer-panel" id="photoViewerBody"></div>
   </div>
 
   <!-- 상담 포트폴리오 전체화면 뷰어 모달 -->
@@ -338,7 +347,7 @@
     </div>
   </div>
 
-  <script src="menu-data.js?v=2.4"></script>
-  <script src="app.js?v=2.4"></script>
+  <script src="menu-data.js?v=2.5"></script>
+  <script src="app.js?v=2.5"></script>
 </body>
 </html>

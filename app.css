@@ -220,9 +220,51 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
 .b-no { background: #f4e6e6; color: #8c2f2f; }
 
 .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
-.stat-box { background: #faf8f5; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; text-align: center; }
+.stat-row-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 16px; }
+.stat-box { background: #faf8f5; border: 1px solid var(--line); border-radius: 10px; padding: 10px 8px; text-align: center; }
 .stat-box span { display: block; font-size: 11px; color: var(--muted); }
-.stat-box b { font-size: 16px; color: var(--taupe-dark); }
+.stat-box b { font-size: 15px; color: var(--taupe-dark); }
+
+/* ================= 1,153명 필터 · 날짜 탭 · 큰 메모칸 · 확대 뷰어 ================= */
+.cust-filter-bar { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.c-filter-btn { padding: 4px 10px; border-radius: 999px; border: 1px solid #d0c7bd; background: #faf8f5; font-size: 11px; font-weight: 700; cursor: pointer; }
+.c-filter-btn.active { background: var(--taupe); color: #fff; border-color: var(--taupe); }
+
+.visit-date-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.v-date-tab { padding: 6px 12px; border-radius: 999px; border: 1px solid #d5cdc3; background: #faf8f5; font-size: 12px; font-weight: 700; cursor: pointer; color: var(--taupe-dark); }
+.v-date-tab.active { background: var(--taupe); color: #fff; border-color: var(--taupe); }
+
+.big-memo {
+  width: 100%;
+  min-height: 110px;
+  padding: 12px;
+  font-size: 15px;
+  line-height: 1.55;
+  border: 1px solid #cfc6bc;
+  border-radius: 10px;
+  resize: vertical;
+  background: #fff;
+}
+
+.photo-pick-btn {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #333;
+  border: 1px solid #bbb;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+.photo-pick-btn.picked-b { background: #2b6cb0; color: #fff; border-color: #2b6cb0; }
+.photo-pick-btn.picked-a { background: #b52b4f; color: #fff; border-color: #b52b4f; }
+
+.zoom-wrap { overflow: auto; max-height: 68vh; background: #181513; border-radius: 10px; text-align: center; margin-bottom: 12px; }
+.zoom-wrap img { max-width: 100%; max-height: 66vh; object-fit: contain; transition: transform 0.2s ease; cursor: zoom-in; }
+.zoom-wrap img.zoomed { max-width: none; max-height: none; width: 170%; cursor: zoom-out; }
 
 .menu-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .m-cat-btn { padding: 6px 11px; border-radius: 8px; border: 1px solid #d0c7bd; background: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
@@ -284,4 +326,5 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   .mobile-nav { display: grid; }
   .main-area { padding: 16px 14px 86px; }
   .crm-split, .grid-2, .grid-3, .menu-items-grid { grid-template-columns: 1fr; }
+  .stat-row-5 { grid-template-columns: repeat(2, 1fr); }
 }
