@@ -1,7 +1,8 @@
-// 아미뷰티 프로급 클라우드 CRM v2.5 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v2.6 핵심 로직
 (function () {
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
+  const AUTH_KEY = "ami_crm_auth_v2";
   const ICLOUD_API_BASE = "https://teammaster0824--amibeauty-icloud-bridge-web.us-east.modal.run";
 
   let state = loadState();
@@ -340,18 +341,25 @@
     return true;
   }
 
-  // ================= 로그인 =================
+  // ================= 로그인 (30일 자동 로그인 유지) =================
+  function enterApp() {
+    guestMode = false;
+    document.getElementById("loginScreen").classList.add("hidden");
+    document.getElementById("appShell").classList.remove("hidden");
+    document.getElementById("guestBackBtn").classList.add("hidden");
+    switchView("calendar");
+    renderAll();
+    syncICloudEvents(false);
+    loadCloudState(false);
+  }
+
   window.tryLogin = function () {
     const val = document.getElementById("pinInput").value.trim();
     if (val === state.pin) {
-      guestMode = false;
-      document.getElementById("loginScreen").classList.add("hidden");
-      document.getElementById("appShell").classList.remove("hidden");
-      document.getElementById("guestBackBtn").classList.add("hidden");
-      switchView("calendar");
-      renderAll();
-      syncICloudEvents(false);
-      loadCloudState(false);
+      try {
+        localStorage.setItem(AUTH_KEY, JSON.stringify({ pin: state.pin, exp: Date.now() + 30 * 86400000 }));
+      } catch (e) { /* 저장 무시 */ }
+      enterApp();
     } else {
       alert("비밀번호가 올바르지 않습니다. (초기 비밀번호: 7972)");
     }
@@ -370,6 +378,7 @@
   };
 
   window.logoutApp = function () {
+    try { localStorage.removeItem(AUTH_KEY); } catch (e) { /* 무시 */ }
     document.getElementById("pinInput").value = "";
     document.getElementById("appShell").classList.add("hidden");
     document.getElementById("loginScreen").classList.remove("hidden");
@@ -476,16 +485,93 @@
     return firstWord.replace(/[0-9.]+$/, "").trim() || firstWord;
   }
 
+  function buildSmsHref(phone, body) {
+    const clean = String(phone || "").replace(/[^0-9+]/g, "");
+    if (!clean) return "";
+    const sep = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") ? "&" : "?";
+    return `sms:${clean}${sep}body=${encodeURIComponent(body || "")}`;
+  }
+
+  window.openTomorrowSmsModal = function () {
+    const tomorrow = todayISO(1);
+    const list = icloudEvents
+      .filter((e) => e.date === tomorrow && !e.allDay)
+      .sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
+
+    const rowsHtml = list
+      .map((ev, idx) => {
+        const guessed = guessNameFromTitle(ev.title);
+        const matches = state.customers.filter(
+          (c) => guessed && (c.name === guessed || c.name.startsWith(guessed) || ev.title.includes(c.name))
+        );
+        const cust = matches.find((c) => c.phone && c.phone !== "연락처 미등록") || matches[0];
+        const custName = (cust && cust.name) || guessed || ev.title;
+        const phone = (cust && cust.phone) || "";
+        const msg = `안녕하세요 ${custName}님, 아미뷰티센터입니다 :) 내일(${tomorrow}) ${ev.startTime} 예약 확인 안내드립니다. 편히 방문해 주세요!`;
+        const smsHref = buildSmsHref(phone, msg);
+        return `
+        <div class="visit-row" style="flex-wrap:wrap;">
+          <div style="flex:1; min-width:200px;">
+            <b style="color:var(--taupe-dark);">${escapeHtml(ev.startTime)} · ${escapeHtml(ev.title)}</b><br />
+            <span style="font-size:12px; color:var(--muted);">${phone ? escapeHtml(phone) : "연락처 미등록"}${matches.length > 1 ? ` (동명이인 ${matches.length}명)` : ""}</span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${smsHref ? `<a class="btn btn-sm" style="text-decoration:none;" href="${smsHref}">💬 문자 보내기</a>` : ""}
+            <button type="button" class="btn btn-sm btn-outline" onclick="copyTextMsg(${idx}, '${escapeHtml(msg)}')">📋 문구 복사</button>
+          </div>
+        </div>`;
+      })
+      .join("");
+
+    document.getElementById("tomorrowSmsBody").innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h3>📩 내일(${tomorrow}) 예약 확인 문자 (${list.length}건)</h3>
+        <button class="btn btn-sm btn-outline" onclick="closeTomorrowSmsModal()">닫기</button>
+      </div>
+      <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
+        아이폰/아이패드에서 [💬 문자 보내기]를 누르면 고객 번호와 예약 안내 문구가 자동으로 입력되어 비용 0원으로 바로 보낼 수 있습니다.
+      </p>
+      ${rowsHtml || '<p style="font-size:13px; color:var(--muted); text-align:center; padding:24px 0;">내일 등록된 예약이 없습니다.</p>'}
+    `;
+    document.getElementById("tomorrowSmsModal").classList.add("open");
+  };
+
+  window.closeTomorrowSmsModal = function () {
+    document.getElementById("tomorrowSmsModal").classList.remove("open");
+  };
+
+  window.copyTextMsg = function (_idx, msg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(msg).then(() => alert("문자 문구가 복사되었습니다:\n\n" + msg));
+    } else {
+      alert(msg);
+    }
+  };
+
   window.openICloudEventModal = function (evId) {
     const ev = icloudEvents.find((e) => e.id === evId);
     if (!ev) return;
     const guessed = guessNameFromTitle(ev.title);
-    const matched = state.customers.find(
-      (c) => guessed && (c.name === guessed || ev.title.includes(c.name))
+    const matches = state.customers.filter(
+      (c) => guessed && (c.name === guessed || c.name.startsWith(guessed) || ev.title.includes(c.name))
     );
-    const actionBtn = matched
-      ? `<button class="btn" onclick="jumpToCustomer(${matched.id})">👤 '${escapeHtml(matched.name)}' 고객 차트 열기</button>`
-      : `<button class="btn" onclick="createCustomerFromEvent('${escapeHtml(guessed)}', '${escapeHtml(ev.title)}')">+ '${escapeHtml(guessed || ev.title)}' 새 고객 등록</button>`;
+
+    let actionArea = "";
+    if (matches.length === 0) {
+      actionArea = `<button class="btn" onclick="createCustomerFromEvent('${escapeHtml(guessed)}', '${escapeHtml(ev.title)}')">+ '${escapeHtml(guessed || ev.title)}' 새 고객 등록</button>`;
+    } else if (matches.length === 1) {
+      const m = matches[0];
+      actionArea = `<button class="btn" onclick="jumpToCustomer(${m.id})">👤 '${escapeHtml(m.name)}' 고객 차트 열기</button>`;
+    } else {
+      const candBtns = matches
+        .slice(0, 6)
+        .map((m) => {
+          const rem = (m.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
+          return `<button class="btn btn-sm" style="width:100%; text-align:left; margin-top:6px;" onclick="jumpToCustomer(${m.id})">👤 ${escapeHtml(m.name)} (${escapeHtml(m.phone || "연락처 없음")} · 선불 ${Number(m.prepaid || 0).toLocaleString()}원 · 잔여 ${rem}회)</button>`;
+        })
+        .join("");
+      actionArea = `<div style="width:100%; margin-top:8px; padding-top:8px; border-top:1px solid var(--line);"><b style="font-size:12px; color:#b52b4f;">동명이인 ${matches.length}명 — 열 차트를 선택하세요:</b>${candBtns}</div>`;
+    }
 
     document.getElementById("eventDetailBody").innerHTML = `
       <h3 style="margin-bottom:8px;">📅 ${escapeHtml(ev.title)}</h3>
@@ -501,8 +587,9 @@
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-outline" onclick="closeEventModal()">닫기</button>
-          ${actionBtn}
+          ${matches.length <= 1 ? actionArea : ""}
         </div>
+        ${matches.length > 1 ? actionArea : ""}
       </div>
     `;
     document.getElementById("eventDetailModal").classList.add("open");
@@ -611,6 +698,15 @@
 
   window.closeBookingModal = function () {
     document.getElementById("bookingModal").classList.remove("open");
+  };
+
+  window.openBookingModalForCust = function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    openBookingModal(todayISO(14), 11);
+    if (c) {
+      document.getElementById("bkName").value = c.name || "";
+      document.getElementById("bkTitle").value = "재방문 관리";
+    }
   };
 
   window.saveBooking = async function () {
@@ -1230,6 +1326,9 @@
         </div>
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           <span class="badge ${c.photo_consent ? "b-ok" : "b-no"}">사진동의: ${c.photo_consent ? "예" : "아니오"}</span>
+          ${c.phone && c.phone !== "연락처 미등록" ? `<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="tel:${escapeHtml(String(c.phone).replace(/[^0-9+]/g, ""))}">📞 전화</a>` : ""}
+          ${buildSmsHref(c.phone, `안녕하세요 ${c.name}님, 아미뷰티센터입니다 :)`) ? `<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="${buildSmsHref(c.phone, `안녕하세요 ${c.name}님, 아미뷰티센터입니다 :)`)}">💬 문자</a>` : ""}
+          <button type="button" class="btn btn-sm" onclick="openBookingModalForCust(${c.id})">📅 다음 예약</button>
           <button type="button" class="btn btn-sm btn-outline" onclick="openEditCustModal(${c.id})">✏️ 정보 수정</button>
           <button type="button" class="btn btn-sm btn-danger" onclick="deleteCustomer(${c.id})">🗑 고객 삭제</button>
         </div>
@@ -2378,4 +2477,12 @@
     renderSalesAndFollowup();
     setDiagramMode("dot");
   }
+
+  // 30일 자동 로그인 복원
+  try {
+    const savedAuth = JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
+    if (savedAuth && savedAuth.pin === state.pin && savedAuth.exp > Date.now()) {
+      enterApp();
+    }
+  } catch (e) { /* 무시 */ }
 })();
