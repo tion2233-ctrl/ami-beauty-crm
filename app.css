@@ -119,7 +119,9 @@ button, input, select, textarea { font-family: inherit; }
 .btn:hover { background: var(--taupe-dark); }
 .btn-sm { padding: 6px 12px; font-size: 12px; }
 .btn-outline { background: #fff; color: var(--taupe-dark); border: 1px solid var(--taupe); }
+.btn-outline:hover { background: #f3ede5; color: var(--taupe-dark); }
 .btn-danger { background: #fff; color: #a12f2f; border: 1px solid #dcb3b3; }
+.btn-danger:hover { background: #fdf0f0; color: #a12f2f; }
 .btn-kakao { background: #fee500; color: #3c1e1e; border: 1px solid #e6cf00; }
 .btn-kakao:hover { background: #f2da00; }
 
