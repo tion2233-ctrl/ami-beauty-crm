@@ -1,4 +1,4 @@
-// 아미뷰티 프로급 클라우드 CRM v2.6 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v2.7 핵심 로직
 (function () {
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
@@ -15,6 +15,11 @@
   let custFilter = "all"; // all | member | vip | recent
   let custPageSize = 30;
   let selectedVisitDate = "ALL";
+
+  // 매출 정산판 조회 기간 상태 (v2.7)
+  let salesPreset = "month"; // today | yesterday | week | month | prev_month | all | custom
+  let salesStartDate = "";
+  let salesEndDate = "";
 
   // 예약 추가/수정 겸용 상태
   let editingBookingUid = null;
@@ -188,12 +193,57 @@
   };
 
   // ================= 상태 저장 & 정규화 (팅커뷰 전체 항목 수용) =================
+  function recalcLastVisitDate(c) {
+    const dates = (c.visits || []).map((v) => v.date).filter(Boolean).sort((a, b) => b.localeCompare(a));
+    c.last_visit_date = dates[0] || "";
+    return c.last_visit_date;
+  }
+
+  function calcRealBreakdown(v) {
+    const m = cleanMethodName(v.method);
+    const amt = Number(v.amount || 0);
+    if (m === "회원권 차감" || m === "선불액 차감" || m === "포인트 차감") {
+      return { card: 0, cash: 0, transfer: 0, naverPay: 0, realTotal: 0 };
+    }
+    if (m === "카드+현금" || m === "복합결제") {
+      const card = Number(v.cardAmount || 0);
+      const cash = Number(v.cashAmount || 0);
+      const transfer = Number(v.transferAmount || 0);
+      const naverPay = Number(v.naverPayAmount || 0);
+      const sum = card + cash + transfer + naverPay;
+      if (sum > 0) return { card, cash, transfer, naverPay, realTotal: sum };
+      return { card: amt, cash: 0, transfer: 0, naverPay: 0, realTotal: amt };
+    }
+    if (m === "현금") return { card: 0, cash: amt, transfer: 0, naverPay: 0, realTotal: amt };
+    if (m === "계좌이체") return { card: 0, cash: 0, transfer: amt, naverPay: 0, realTotal: amt };
+    if (m === "네이버페이") return { card: 0, cash: 0, transfer: 0, naverPay: amt, realTotal: amt };
+    return { card: amt, cash: 0, transfer: 0, naverPay: 0, realTotal: amt };
+  }
+
+  function formatMethodDetail(v) {
+    const m = cleanMethodName(v.method);
+    if (m === "카드+현금" || m === "복합결제") {
+      const parts = [];
+      if (Number(v.cardAmount || 0) > 0) parts.push(`카드 ${Number(v.cardAmount).toLocaleString()}`);
+      if (Number(v.cashAmount || 0) > 0) parts.push(`현금 ${Number(v.cashAmount).toLocaleString()}`);
+      if (Number(v.transferAmount || 0) > 0) parts.push(`이체 ${Number(v.transferAmount).toLocaleString()}`);
+      if (Number(v.naverPayAmount || 0) > 0) parts.push(`네페 ${Number(v.naverPayAmount).toLocaleString()}`);
+      if (parts.length) return parts.join(" + ");
+    }
+    return escapeHtml(m || "카드");
+  }
+
   function normalizeCustomer(c) {
     const visits = (Array.isArray(c.visits) ? c.visits : []).map((v) => ({
       ...v,
       method: cleanMethodName(v.method),
       cardAmount: Number(v.cardAmount || 0),
-      cashAmount: Number(v.cashAmount || 0)
+      cashAmount: Number(v.cashAmount || 0),
+      transferAmount: Number(v.transferAmount || 0),
+      naverPayAmount: Number(v.naverPayAmount || 0),
+      packageId: v.packageId || null,
+      packageUsedDelta: Number(v.packageUsedDelta || 0),
+      isPrepaidCharge: Boolean(v.isPrepaidCharge)
     }));
     const packages = (Array.isArray(c.packages) ? c.packages : []).map((p) => ({
       ...p,
@@ -1250,9 +1300,7 @@
 
     const visitRows = sortedVisits
       .map((v) => {
-        const payDetail = v.method === "카드+현금"
-          ? `카드 ${Number(v.cardAmount || 0).toLocaleString()} + 현금 ${Number(v.cashAmount || 0).toLocaleString()}`
-          : escapeHtml(v.method || "카드");
+        const payDetail = formatMethodDetail(v);
         return `
       <div class="visit-row" style="flex-wrap:wrap;">
         <div style="flex:1; min-width:200px;">
@@ -1399,17 +1447,23 @@
           <div class="field"><label>총 결제금액 (원)</label><input type="number" id="recAmount" placeholder="예: 100000" value="100000" /></div>
           <div class="field">
             <label>유형</label>
-            <select id="recType" onchange="document.getElementById('recSesWrap').style.display = this.value === 'package' ? 'block' : 'none'">
+            <select id="recType" onchange="onRecTypeChange()">
               <option value="single">단건 관리·결제</option>
               <option value="package">회원권(횟수권) 등록</option>
             </select>
           </div>
           <div class="field" id="recSesWrap" style="display:none;"><label>회원권 총 횟수</label><input type="number" id="recTotalSes" value="3" min="1" /></div>
         </div>
+        <div id="recUseFirstWrap" style="display:none; margin-bottom:10px;">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--taupe-dark); cursor:pointer;">
+            <input type="checkbox" id="recUseFirstNow" style="width:auto;" />
+            오늘 1회차 바로 사용 (등록과 동시에 1회차 차감)
+          </label>
+        </div>
         <div class="grid-2">
           <div class="field">
             <label>결제수단</label>
-            <select id="recMethod" onchange="onRecMethodChange()">
+            <select id="recMethod" onchange="onRecMethodChange(${c.id})">
               <option value="카드">카드</option>
               <option value="현금">현금</option>
               <option value="계좌이체">계좌이체</option>
@@ -1426,6 +1480,18 @@
               <option value="강다영 부원장">강다영 부원장</option>
             </select>
           </div>
+        </div>
+        <div id="recPkgWrap" class="field" style="display:none; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px;">
+          <label>차감할 보유 회원권 선택 (저장 시 자동으로 1회 차감됩니다)</label>
+          <select id="recPkgId" onchange="onRecPkgChange(${c.id})">
+            ${(c.packages || []).filter((p) => p.used < p.total).length
+              ? (c.packages || []).filter((p) => p.used < p.total).map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (현재 ${p.used}/${p.total}회 · 남은 ${p.total - p.used}회)</option>`).join("")
+              : '<option value="">차감 가능한 보유 회원권이 없습니다</option>'
+            }
+          </select>
+        </div>
+        <div id="recPrepaidHint" class="prepaid-hint-box" style="display:none;">
+          현재 잔여 선불액: <b>${prepaid.toLocaleString()}원</b> (잔액 초과 시 차감 불가)
         </div>
         <div id="splitPayWrap" class="grid-2" style="display:none; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px;">
           <div class="field" style="margin-bottom:0;"><label>카드 결제 금액 (원)</label><input type="number" id="recCardAmt" value="50000" oninput="syncSplitTotal()" /></div>
@@ -1487,13 +1553,38 @@
     `;
   }
 
-  window.onRecMethodChange = function () {
+  window.onRecTypeChange = function () {
+    const isPkg = document.getElementById("recType").value === "package";
+    const sesWrap = document.getElementById("recSesWrap");
+    const firstWrap = document.getElementById("recUseFirstWrap");
+    if (sesWrap) sesWrap.style.display = isPkg ? "block" : "none";
+    if (firstWrap) firstWrap.style.display = isPkg ? "block" : "none";
+  };
+
+  window.onRecPkgChange = function (cid) {
+    const sel = document.getElementById("recPkgId");
+    const nameEl = document.getElementById("recName");
+    if (!sel || !nameEl) return;
+    const c = state.customers.find((x) => x.id === cid);
+    const pkg = c && (c.packages || []).find((p) => String(p.id) === String(sel.value));
+    if (pkg && (!nameEl.value.trim() || nameEl.dataset.autofilled === "1")) {
+      nameEl.value = `${pkg.name} (${pkg.used + 1}/${pkg.total}회차)`;
+      nameEl.dataset.autofilled = "1";
+    }
+  };
+
+  window.onRecMethodChange = function (cid) {
     const m = document.getElementById("recMethod").value;
     const wrap = document.getElementById("splitPayWrap");
+    const pkgWrap = document.getElementById("recPkgWrap");
+    const prepHint = document.getElementById("recPrepaidHint");
+    const amt = document.getElementById("recAmount");
     if (wrap) wrap.style.display = m === "카드+현금" ? "grid" : "none";
-    if (m === "회원권 차감" || m === "선불액 차감") {
-      const amt = document.getElementById("recAmount");
-      if (amt && m === "회원권 차감") amt.value = 0;
+    if (pkgWrap) pkgWrap.style.display = m === "회원권 차감" ? "block" : "none";
+    if (prepHint) prepHint.style.display = m === "선불액 차감" ? "block" : "none";
+    if (m === "회원권 차감") {
+      if (amt) amt.value = 0;
+      if (cid) window.onRecPkgChange(cid);
     }
   };
 
@@ -1560,16 +1651,97 @@
   window.adjustPrepaid = function (cid, mode) {
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
-    const msg = mode === "add" ? "충전할 선불 금액(원)을 입력하세요:" : mode === "use" ? "차감할 선불 금액(원)을 입력하세요:" : "현재 잔여 선불액(원)을 직접 입력하세요:";
-    const raw = prompt(msg, mode === "set" ? String(c.prepaid || 0) : "100000");
+    if (mode === "add") {
+      document.getElementById("editModalBody").innerHTML = `
+        <h3 style="margin-bottom:12px;">💰 선불액 충전 (${escapeHtml(c.name)} 님)</h3>
+        <div class="grid-2">
+          <div class="field"><label>충전 날짜</label><input type="date" id="apDate" value="${todayISO(0)}" /></div>
+          <div class="field"><label>충전 금액 (원)</label><input type="number" id="apAmount" value="300000" min="1000" /></div>
+          <div class="field">
+            <label>결제수단 (실매출 반영)</label>
+            <select id="apMethod" onchange="document.getElementById('apSplit').style.display = this.value === '카드+현금' ? 'grid' : 'none'">
+              <option value="카드">카드</option>
+              <option value="현금">현금</option>
+              <option value="계좌이체">계좌이체</option>
+              <option value="네이버페이">네이버페이</option>
+              <option value="카드+현금">카드+현금</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>담당 원장</label>
+            <select id="apStaff">
+              <option value="조서윤 대표원장">조서윤 대표원장</option>
+              <option value="강다영 부원장">강다영 부원장</option>
+            </select>
+          </div>
+        </div>
+        <div id="apSplit" class="grid-2" style="display:none; margin-bottom:10px;">
+          <div class="field"><label>카드 금액</label><input type="number" id="apCardAmt" value="150000" /></div>
+          <div class="field"><label>현금 금액</label><input type="number" id="apCashAmt" value="150000" /></div>
+        </div>
+        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+          <button class="btn btn-outline" onclick="closeEditModal()">취소</button>
+          <button class="btn" onclick="savePrepaidCharge(${c.id})">충전 및 매출 기록</button>
+        </div>
+      `;
+      document.getElementById("editModal").classList.add("open");
+      return;
+    }
+
+    const msg = mode === "use" ? "차감할 선불 금액(원)을 입력하세요:" : "현재 잔여 선불액(원)을 직접 입력하세요:";
+    const raw = prompt(msg, mode === "set" ? String(c.prepaid || 0) : "50000");
     if (raw === null) return;
     const val = Math.max(0, Number(raw.replace(/[^0-9]/g, "")));
-    if (mode === "add") c.prepaid = Number(c.prepaid || 0) + val;
-    else if (mode === "use") c.prepaid = Math.max(0, Number(c.prepaid || 0) - val);
-    else c.prepaid = val;
+    if (mode === "use") {
+      if (val > Number(c.prepaid || 0)) {
+        alert(`잔여 선불액(${Number(c.prepaid || 0).toLocaleString()}원)보다 큰 금액은 차감할 수 없습니다.`);
+        return;
+      }
+      c.prepaid = Math.max(0, Number(c.prepaid || 0) - val);
+    } else {
+      c.prepaid = val;
+    }
     c.prepaid_history = c.prepaid_history || [];
     c.prepaid_history.unshift({ id: Date.now(), date: todayISO(0), mode, amount: val, balance: c.prepaid });
     saveState();
+    renderCustomerList();
+    renderCustomerDetail();
+  };
+
+  window.savePrepaidCharge = function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const date = document.getElementById("apDate").value || todayISO(0);
+    const method = document.getElementById("apMethod").value;
+    const cardAmount = method === "카드+현금" ? Number(document.getElementById("apCardAmt").value || 0) : 0;
+    const cashAmount = method === "카드+현금" ? Number(document.getElementById("apCashAmt").value || 0) : 0;
+    const val = method === "카드+현금" ? (cardAmount + cashAmount) : Math.max(0, Number(document.getElementById("apAmount").value || 0));
+    const staff = document.getElementById("apStaff").value;
+    if (val <= 0) {
+      alert("충전 금액을 1원 이상 입력해 주세요.");
+      return;
+    }
+    c.prepaid = Number(c.prepaid || 0) + val;
+    c.prepaid_history = c.prepaid_history || [];
+    c.prepaid_history.unshift({ id: Date.now(), date, mode: "add", amount: val, method, balance: c.prepaid });
+    c.visits = c.visits || [];
+    c.visits.unshift({
+      id: Date.now() + 1,
+      date,
+      name: `선불액 충전 (+${val.toLocaleString()}원)`,
+      amount: val,
+      method,
+      cardAmount,
+      cashAmount,
+      transferAmount: 0,
+      naverPayAmount: 0,
+      staff,
+      memo: `충전 후 잔액 ${c.prepaid.toLocaleString()}원`,
+      isPrepaidCharge: true
+    });
+    recalcLastVisitDate(c);
+    saveState();
+    closeEditModal();
     renderCustomerList();
     renderCustomerDetail();
   };
@@ -1578,15 +1750,68 @@
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
     const date = document.getElementById("recDate").value || todayISO(0);
-    const name = document.getElementById("recName").value.trim();
+    let name = document.getElementById("recName").value.trim();
     const method = document.getElementById("recMethod").value;
     const cardAmount = method === "카드+현금" ? Number(document.getElementById("recCardAmt").value || 0) : 0;
     const cashAmount = method === "카드+현금" ? Number(document.getElementById("recCashAmt").value || 0) : 0;
     const amount = method === "카드+현금" ? (cardAmount + cashAmount) : Number(document.getElementById("recAmount").value || 0);
     const type = document.getElementById("recType").value;
     const totalSes = Math.max(1, Number(document.getElementById("recTotalSes").value || 1));
+    const useFirstNow = Boolean(document.getElementById("recUseFirstNow") && document.getElementById("recUseFirstNow").checked);
     const staff = document.getElementById("recStaff").value;
     const memo = document.getElementById("recMemo").value.trim();
+
+    c.visits = c.visits || [];
+    c.packages = c.packages || [];
+
+    if (method === "선불액 차감") {
+      if (amount <= 0) {
+        alert("선불액에서 차감할 금액을 입력해 주세요.");
+        return;
+      }
+      if (amount > Number(c.prepaid || 0)) {
+        alert(`잔여 선불액(${Number(c.prepaid || 0).toLocaleString()}원)보다 큰 금액은 차감할 수 없습니다.`);
+        return;
+      }
+    }
+
+    if (type === "single" && method === "회원권 차감") {
+      const pkgSel = document.getElementById("recPkgId");
+      const pkgId = pkgSel ? pkgSel.value : "";
+      const pkg = c.packages.find((p) => String(p.id) === String(pkgId));
+      if (!pkg) {
+        alert("차감할 보유 회원권이 없습니다. 먼저 회원권을 등록해 주세요.");
+        return;
+      }
+      if (pkg.used >= pkg.total) {
+        alert("선택하신 회원권은 이미 모두 사용되었습니다.");
+        return;
+      }
+      pkg.used += 1;
+      pkg.used_dates = pkg.used_dates || [];
+      pkg.used_dates.push(date);
+      if (!name) name = `${pkg.name} (${pkg.used}/${pkg.total}회차 사용)`;
+      c.visits.unshift({
+        id: Date.now(),
+        date,
+        name,
+        amount: 0,
+        method: "회원권 차감",
+        cardAmount: 0,
+        cashAmount: 0,
+        transferAmount: 0,
+        naverPayAmount: 0,
+        staff,
+        memo,
+        packageId: pkg.id,
+        packageUsedDelta: 1
+      });
+      recalcLastVisitDate(c);
+      saveState();
+      renderCustomerList();
+      renderCustomerDetail();
+      return;
+    }
 
     if (!name) {
       alert("시술 · 관리명을 입력해 주세요.");
@@ -1597,17 +1822,43 @@
       c.prepaid = Math.max(0, Number(c.prepaid || 0) - amount);
     }
 
-    c.visits = c.visits || [];
-    c.packages = c.packages || [];
-    c.last_visit_date = !c.last_visit_date || date > c.last_visit_date ? date : c.last_visit_date;
-
     if (type === "package") {
-      c.packages.unshift({ id: Date.now(), name, total: totalSes, used: 0, amount, method, date, used_dates: [] });
-      c.visits.unshift({ id: Date.now() + 1, date, name: `${name} (${totalSes}회 등록)`, amount, method, cardAmount, cashAmount, staff, memo });
+      const newPkgId = Date.now();
+      const usedInit = useFirstNow ? 1 : 0;
+      const usedDatesInit = useFirstNow ? [date] : [];
+      c.packages.unshift({ id: newPkgId, name, total: totalSes, used: usedInit, amount, method, date, used_dates: usedDatesInit });
+      c.visits.unshift({
+        id: newPkgId + 1,
+        date,
+        name: useFirstNow ? `${name} (${totalSes}회 등록 · 1회차 사용)` : `${name} (${totalSes}회 등록)`,
+        amount,
+        method,
+        cardAmount,
+        cashAmount,
+        transferAmount: 0,
+        naverPayAmount: 0,
+        staff,
+        memo,
+        packageId: useFirstNow ? newPkgId : null,
+        packageUsedDelta: useFirstNow ? 1 : 0
+      });
     } else {
-      c.visits.unshift({ id: Date.now(), date, name, amount, method, cardAmount, cashAmount, staff, memo });
+      c.visits.unshift({
+        id: Date.now(),
+        date,
+        name,
+        amount,
+        method,
+        cardAmount,
+        cashAmount,
+        transferAmount: 0,
+        naverPayAmount: 0,
+        staff,
+        memo
+      });
     }
 
+    recalcLastVisitDate(c);
     saveState();
     renderCustomerList();
     renderCustomerDetail();
@@ -1631,10 +1882,14 @@
         method: "회원권 차감",
         cardAmount: 0,
         cashAmount: 0,
+        transferAmount: 0,
+        naverPayAmount: 0,
         staff: c.staff || "조서윤 대표원장",
-        memo: ""
+        memo: "",
+        packageId: p.id,
+        packageUsedDelta: 1
       });
-      c.last_visit_date = today;
+      recalcLastVisitDate(c);
       saveState();
       renderCustomerList();
       renderCustomerDetail();
@@ -1652,11 +1907,33 @@
   };
 
   window.deleteVisit = function (cid, vid) {
-    if (!confirm("이 방문/결제 기록을 삭제할까요?")) return;
+    if (!confirm("이 방문/결제 기록을 삭제할까요?\n(회원권 차감·선불액 차감 기록이면 횟수/잔액이 자동 복구됩니다)")) return;
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
+    const target = (c.visits || []).find((v) => v.id === vid);
+    if (target) {
+      if (target.packageId && Number(target.packageUsedDelta || 0) > 0) {
+        const pkg = (c.packages || []).find((p) => String(p.id) === String(target.packageId));
+        if (pkg) {
+          pkg.used = Math.max(0, Number(pkg.used || 0) - Number(target.packageUsedDelta || 1));
+          if (Array.isArray(pkg.used_dates) && target.date) {
+            const dIdx = pkg.used_dates.lastIndexOf(target.date);
+            if (dIdx >= 0) pkg.used_dates.splice(dIdx, 1);
+            else if (pkg.used_dates.length) pkg.used_dates.pop();
+          }
+        }
+      }
+      if (cleanMethodName(target.method) === "선불액 차감" && Number(target.amount || 0) > 0) {
+        c.prepaid = Number(c.prepaid || 0) + Number(target.amount || 0);
+      }
+      if (target.isPrepaidCharge && Number(target.amount || 0) > 0) {
+        c.prepaid = Math.max(0, Number(c.prepaid || 0) - Number(target.amount || 0));
+      }
+    }
     c.visits = (c.visits || []).filter((v) => v.id !== vid);
+    recalcLastVisitDate(c);
     saveState();
+    renderCustomerList();
     renderCustomerDetail();
   };
 
@@ -1764,6 +2041,7 @@
     const v = c && (c.visits || []).find((x) => x.id === vid);
     if (!v) return;
     const m = cleanMethodName(v.method);
+    const isSplit = m === "카드+현금" || m === "복합결제";
     document.getElementById("editModalBody").innerHTML = `
       <h3 style="margin-bottom:12px;">✏️ 방문 · 시술 · 결제 기록 수정</h3>
       <div class="grid-2">
@@ -1772,14 +2050,16 @@
         <div class="field"><label>총 금액(원)</label><input type="number" id="evAmt" value="${Number(v.amount || 0)}" /></div>
         <div class="field">
           <label>결제수단</label>
-          <select id="evMethod" onchange="document.getElementById('evSplit').style.display = this.value === '카드+현금' ? 'grid' : 'none'">
-            ${["카드", "현금", "계좌이체", "네이버페이", "카드+현금", "회원권 차감", "선불액 차감"].map((opt) => `<option value="${opt}" ${m === opt ? "selected" : ""}>${opt}</option>`).join("")}
+          <select id="evMethod" onchange="document.getElementById('evSplit').style.display = (this.value === '카드+현금' || this.value === '복합결제') ? 'grid' : 'none'">
+            ${["카드", "현금", "계좌이체", "네이버페이", "카드+현금", "복합결제", "회원권 차감", "선불액 차감"].map((opt) => `<option value="${opt}" ${m === opt ? "selected" : ""}>${opt}</option>`).join("")}
           </select>
         </div>
       </div>
-      <div id="evSplit" class="grid-2" style="display:${m === "카드+현금" ? "grid" : "none"}; margin-bottom:10px;">
+      <div id="evSplit" class="grid-2" style="display:${isSplit ? "grid" : "none"}; margin-bottom:10px;">
         <div class="field"><label>카드 금액</label><input type="number" id="evCardAmt" value="${Number(v.cardAmount || 0)}" /></div>
         <div class="field"><label>현금 금액</label><input type="number" id="evCashAmt" value="${Number(v.cashAmount || 0)}" /></div>
+        <div class="field"><label>계좌이체 금액</label><input type="number" id="evTransAmt" value="${Number(v.transferAmount || 0)}" /></div>
+        <div class="field"><label>네이버페이 금액</label><input type="number" id="evNaverAmt" value="${Number(v.naverPayAmount || 0)}" /></div>
       </div>
       <div class="field"><label>담당 원장</label><input type="text" id="evStaff" value="${escapeHtml(v.staff || "")}" /></div>
       <div class="field"><label>관리 메모</label><textarea id="evMemo" class="big-memo" rows="3">${escapeHtml(v.memo || "")}</textarea></div>
@@ -1795,22 +2075,43 @@
     const c = state.customers.find((x) => x.id === cid);
     const v = c && (c.visits || []).find((x) => x.id === vid);
     if (!v) return;
+    const oldMethod = cleanMethodName(v.method);
+    const oldAmt = Number(v.amount || 0);
+    const newMethod = document.getElementById("evMethod").value;
+    let newAmt = Number(document.getElementById("evAmt").value || 0);
+    let cardA = 0, cashA = 0, transA = 0, naverA = 0;
+    if (newMethod === "카드+현금" || newMethod === "복합결제") {
+      cardA = Number(document.getElementById("evCardAmt").value || 0);
+      cashA = Number(document.getElementById("evCashAmt").value || 0);
+      transA = Number(document.getElementById("evTransAmt").value || 0);
+      naverA = Number(document.getElementById("evNaverAmt").value || 0);
+      newAmt = cardA + cashA + transA + naverA;
+    }
+
+    // 선불액 차감 변동분 자동 보정
+    let deltaPrepaid = 0;
+    if (oldMethod === "선불액 차감") deltaPrepaid += oldAmt;
+    if (newMethod === "선불액 차감") deltaPrepaid -= newAmt;
+    if (Number(c.prepaid || 0) + deltaPrepaid < 0) {
+      alert(`잔여 선불액이 부족합니다. (필요 금액 초과)`);
+      return;
+    }
+    c.prepaid = Number(c.prepaid || 0) + deltaPrepaid;
+
     v.date = document.getElementById("evDate").value || v.date;
     v.name = document.getElementById("evName").value.trim() || v.name;
-    v.method = document.getElementById("evMethod").value;
-    if (v.method === "카드+현금") {
-      v.cardAmount = Number(document.getElementById("evCardAmt").value || 0);
-      v.cashAmount = Number(document.getElementById("evCashAmt").value || 0);
-      v.amount = v.cardAmount + v.cashAmount;
-    } else {
-      v.cardAmount = 0;
-      v.cashAmount = 0;
-      v.amount = Number(document.getElementById("evAmt").value || 0);
-    }
+    v.method = newMethod;
+    v.cardAmount = cardA;
+    v.cashAmount = cashA;
+    v.transferAmount = transA;
+    v.naverPayAmount = naverA;
+    v.amount = newAmt;
     v.staff = document.getElementById("evStaff").value.trim();
     v.memo = document.getElementById("evMemo").value.trim();
+    recalcLastVisitDate(c);
     saveState();
     closeEditModal();
+    renderCustomerList();
     renderCustomerDetail();
   };
 
@@ -2338,19 +2639,86 @@
     renderPortfolioView();
   };
 
-  // ================= 일/월 매출 정산판 · 재방문 알림 =================
+  // ================= 일/월/기간 매출 정산판 · 상세표 · 엑셀 · 재방문 알림 (v2.7) =================
+  function getSalesRangeBounds(preset) {
+    const today = todayISO(0);
+    const d = parseLocalISO(today);
+    if (preset === "today") return [today, today];
+    if (preset === "yesterday") {
+      const y = todayISO(-1);
+      return [y, y];
+    }
+    if (preset === "week") {
+      const sun = new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay());
+      return [formatLocalDate(sun), today];
+    }
+    if (preset === "month") return [today.slice(0, 7) + "-01", today];
+    if (preset === "prev_month") {
+      const firstPrev = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+      const lastPrev = new Date(d.getFullYear(), d.getMonth(), 0);
+      return [formatLocalDate(firstPrev), formatLocalDate(lastPrev)];
+    }
+    if (preset === "all") return ["", ""];
+    return [salesStartDate, salesEndDate];
+  }
+
+  window.setSalesPreset = function (preset) {
+    salesPreset = preset;
+    const [s, e] = getSalesRangeBounds(preset);
+    salesStartDate = s;
+    salesEndDate = e;
+    renderSalesAndFollowup();
+  };
+
+  window.applySalesDateRange = function () {
+    const f = document.getElementById("salesFrom");
+    const t = document.getElementById("salesTo");
+    salesPreset = "custom";
+    salesStartDate = f ? f.value : "";
+    salesEndDate = t ? t.value : "";
+    renderSalesAndFollowup();
+  };
+
+  let lastSalesRows = [];
+
+  window.downloadSalesCsv = function () {
+    if (!lastSalesRows.length) {
+      alert("선택한 기간에 내보낼 내역이 없습니다.");
+      return;
+    }
+    const header = ["날짜", "고객명", "시술·관리명", "결제수단", "실매출금액", "차감금액", "담당원장", "메모"];
+    const escCsv = (val) => `"${String(val || "").replace(/"/g, '""')}"`;
+    const lines = [header.map(escCsv).join(",")];
+    lastSalesRows.forEach((r) => {
+      lines.push([r.date, r.custName, r.name, r.methodDisplay, r.realTotal, r.deductAmt, r.staff, r.memo].map(escCsv).join(","));
+    });
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `amibeauty_매출_${salesStartDate || "전체"}_${salesEndDate || "전체"}.csv`;
+    a.click();
+  };
+
   function renderSalesAndFollowup() {
     const sBox = document.getElementById("salesSummaryBox");
     const fBox = document.getElementById("followupBox");
     if (!sBox || !fBox) return;
 
+    if (!salesStartDate && !salesEndDate && salesPreset === "month") {
+      const [s, e] = getSalesRangeBounds("month");
+      salesStartDate = s;
+      salesEndDate = e;
+    }
+
     const today = todayISO(0);
-    const ym = today.slice(0, 7);
-    let todayTotal = 0;
-    let monthTotal = 0;
-    let allTotal = 0;
+    let todayReal = 0;
+    let periodReal = 0;
+    let allReal = 0;
+    let periodDeductAmt = 0;
+    let periodDeductCnt = 0;
     const byMethod = { "카드": 0, "현금": 0, "계좌이체": 0, "네이버페이": 0 };
-    const byStaff = {};
+    const byStaff = {}; // { staff: { cnt, amt } }
+    const rows = [];
 
     const todayMs = parseLocalISO(today).getTime();
     const followups = [];
@@ -2358,22 +2726,44 @@
     state.customers.forEach((c) => {
       let lastDate = c.last_visit_date || "";
       (c.visits || []).forEach((v) => {
-        const amt = Number(v.amount) || 0;
-        allTotal += amt;
-        if (v.date === today) todayTotal += amt;
-        if ((v.date || "").startsWith(ym)) {
-          monthTotal += amt;
-          const m = cleanMethodName(v.method);
-          if (m === "카드+현금") {
-            byMethod["카드"] += Number(v.cardAmount || 0);
-            byMethod["현금"] += Number(v.cashAmount || 0);
-          } else if (Object.prototype.hasOwnProperty.call(byMethod, m)) {
-            byMethod[m] += amt;
+        const bd = calcRealBreakdown(v);
+        const m = cleanMethodName(v.method);
+        const vDate = v.date || "";
+        allReal += bd.realTotal;
+        if (vDate === today) todayReal += bd.realTotal;
+
+        const inRange = (!salesStartDate || vDate >= salesStartDate) && (!salesEndDate || vDate <= salesEndDate);
+        if (inRange) {
+          periodReal += bd.realTotal;
+          byMethod["카드"] += bd.card;
+          byMethod["현금"] += bd.cash;
+          byMethod["계좌이체"] += bd.transfer;
+          byMethod["네이버페이"] += bd.naverPay;
+
+          const isDeduct = m === "회원권 차감" || m === "선불액 차감" || m === "포인트 차감";
+          const deductAmt = isDeduct ? Number(v.amount || 0) : 0;
+          if (isDeduct) {
+            periodDeductCnt += 1;
+            periodDeductAmt += deductAmt;
           }
           const st = v.staff || "미지정";
-          byStaff[st] = (byStaff[st] || 0) + 1;
+          if (!byStaff[st]) byStaff[st] = { cnt: 0, amt: 0 };
+          byStaff[st].cnt += 1;
+          byStaff[st].amt += bd.realTotal;
+
+          rows.push({
+            cid: c.id,
+            custName: c.name,
+            date: vDate,
+            name: v.name || "",
+            methodDisplay: formatMethodDetail(v),
+            realTotal: bd.realTotal,
+            deductAmt,
+            staff: st,
+            memo: v.memo || ""
+          });
         }
-        if (v.date && v.date > lastDate) lastDate = v.date;
+        if (vDate && vDate > lastDate) lastDate = vDate;
       });
 
       const rem = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
@@ -2384,36 +2774,86 @@
       }
     });
 
+    rows.sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.realTotal - a.realTotal);
+    lastSalesRows = rows;
+
+    const presets = [
+      { k: "today", label: "오늘" },
+      { k: "yesterday", label: "어제" },
+      { k: "week", label: "이번 주" },
+      { k: "month", label: "이번 달" },
+      { k: "prev_month", label: "지난 달" },
+      { k: "all", label: "전체" }
+    ];
+    const presetHtml = presets
+      .map((p) => `<button type="button" class="c-filter-btn ${salesPreset === p.k ? "active" : ""}" onclick="setSalesPreset('${p.k}')">${p.label}</button>`)
+      .join("");
+
+    const rangeTitle = salesStartDate || salesEndDate ? `${salesStartDate || "처음"} ~ ${salesEndDate || "오늘"}` : "전체 기간";
     const methodHtml = Object.entries(byMethod)
       .map(([k, v]) => `<div class="stat-box"><span>${escapeHtml(k)}</span><b>${v.toLocaleString()}원</b></div>`)
       .join("");
     const staffTxt = Object.entries(byStaff)
-      .map(([k, v]) => `${escapeHtml(k)} <b>${v}건</b>`)
-      .join(" · ") || "이번 달 기록 없음";
+      .map(([k, info]) => `${escapeHtml(k)} <b>${info.cnt}건 · ${info.amt.toLocaleString()}원</b>`)
+      .join(" &nbsp;|&nbsp; ") || "선택 기간 기록 없음";
+
+    const tableRowsHtml = rows.slice(0, 150).map((r) => `
+      <tr>
+        <td>${escapeHtml(r.date)}</td>
+        <td><span class="sales-cust-link" onclick="jumpToCustomer(${r.cid})">${escapeHtml(r.custName)}</span></td>
+        <td>${escapeHtml(r.name)}</td>
+        <td>${r.methodDisplay}</td>
+        <td style="font-weight:700; color:${r.realTotal > 0 ? "var(--taupe-dark)" : "var(--muted)"};">${r.realTotal > 0 ? r.realTotal.toLocaleString() + "원" : (r.deductAmt > 0 ? `차감 ${r.deductAmt.toLocaleString()}원` : "0원")}</td>
+        <td>${escapeHtml(r.staff)}</td>
+      </tr>
+    `).join("");
 
     sBox.innerHTML = `
-      <h3 style="margin-bottom:12px;">📊 일 · 월 매출 정산판 (${ym} 기준)</h3>
-      <div class="stat-row">
-        <div class="stat-box"><span>오늘 매출 (${today})</span><b>${todayTotal.toLocaleString()}원</b></div>
-        <div class="stat-box"><span>이번 달 총매출</span><b>${monthTotal.toLocaleString()}원</b></div>
-        <div class="stat-box"><span>전체 누적 매출</span><b>${allTotal.toLocaleString()}원</b></div>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <h3>📊 일 · 월 · 기간 매출 정산판 (${escapeHtml(rangeTitle)})</h3>
+        <button type="button" class="btn btn-sm btn-outline" onclick="downloadSalesCsv()">📥 엑셀(CSV) 내려받기</button>
+      </div>
+      <div class="sales-filter-bar">
+        ${presetHtml}
+        <input type="date" id="salesFrom" value="${escapeHtml(salesStartDate)}" />
+        <span>~</span>
+        <input type="date" id="salesTo" value="${escapeHtml(salesEndDate)}" />
+        <button type="button" class="btn btn-sm" onclick="applySalesDateRange()">조회</button>
+      </div>
+      <div class="stat-row-5" style="grid-template-columns: repeat(4, 1fr);">
+        <div class="stat-box"><span>선택 기간 실매출</span><b>${periodReal.toLocaleString()}원</b></div>
+        <div class="stat-box"><span>오늘 실매출 (${today})</span><b>${todayReal.toLocaleString()}원</b></div>
+        <div class="stat-box"><span>선불·회원권 사용 (${periodDeductCnt}건)</span><b>${periodDeductAmt.toLocaleString()}원</b></div>
+        <div class="stat-box"><span>전체 누적 실매출</span><b>${allReal.toLocaleString()}원</b></div>
       </div>
       <div class="grid-2" style="margin-bottom:10px;">
         ${methodHtml}
       </div>
-      <div style="font-size:13px; color:var(--muted);">이번 달 원장님별 시술 건수: ${staffTxt}</div>
+      <div style="font-size:13px; color:var(--muted); margin-bottom:8px;">선택 기간 원장님별 실적: ${staffTxt}</div>
+      <div class="sales-table-wrap">
+        <table class="sales-table">
+          <thead><tr><th>날짜</th><th>고객명 (클릭 시 차트)</th><th>시술·관리명</th><th>결제수단</th><th>금액</th><th>담당 원장</th></tr></thead>
+          <tbody>${tableRowsHtml || '<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:20px;">선택한 기간에 결제·시술 내역이 없습니다.</td></tr>'}</tbody>
+        </table>
+      </div>
+      ${rows.length > 150 ? `<p style="font-size:11px; color:var(--muted); margin-top:6px;">※ 화면에는 최신 150건까지 표시되며, 전체 ${rows.length}건은 [📥 엑셀(CSV) 내려받기]로 모두 확인하실 수 있습니다.</p>` : ""}
     `;
 
     const fHtml = followups
       .slice(0, 50)
-      .map((f) => `
+      .map((f) => {
+        const msg = `안녕하세요 ${f.name}님, 아미뷰티센터입니다 :) 지난번 관리 후 컨디션은 어떠신가요? 편하신 시간에 들러주시면 상태 체크 도와드릴게요!`;
+        const smsHref = buildSmsHref(f.phone, msg);
+        return `
       <div class="visit-row">
         <div><b>${escapeHtml(f.name)}</b> (${escapeHtml(f.phone || "-")}) <span class="badge b-no" style="margin-left:6px;">${escapeHtml(f.reason)}</span></div>
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${smsHref ? `<a class="btn btn-sm" style="text-decoration:none;" href="${smsHref}">💬 문자</a>` : ""}
           <button type="button" class="btn btn-sm btn-outline" onclick="copyFollowupMsg('${escapeHtml(f.name)}')">멘트 복사</button>
-          <button type="button" class="btn btn-sm" onclick="jumpToCustomer(${f.id})">차트</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="jumpToCustomer(${f.id})">차트</button>
         </div>
-      </div>`)
+      </div>`;
+      })
       .join("");
 
     fBox.innerHTML = `

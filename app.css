@@ -328,3 +328,28 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   .crm-split, .grid-2, .grid-3, .menu-items-grid { grid-template-columns: 1fr; }
   .stat-row-5 { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ================= SALES TABLE & FILTER BAR (v2.7) ================= */
+.sales-filter-bar {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  background: #faf8f5; border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 12px; margin-bottom: 14px;
+}
+.sales-filter-bar input[type="date"] {
+  width: auto; padding: 6px 8px; font-size: 12px;
+}
+.sales-table-wrap {
+  overflow-x: auto; max-height: 420px; overflow-y: auto;
+  border: 1px solid var(--line); border-radius: 10px; margin-top: 12px; background: #fff;
+}
+.sales-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.sales-table th, .sales-table td {
+  padding: 8px 10px; border-bottom: 1px solid #f0ebe4; text-align: left; white-space: nowrap;
+}
+.sales-table th { background: #faf8f5; color: var(--taupe-dark); font-weight: 700; position: sticky; top: 0; }
+.sales-table tr:hover td { background: #fcf9f5; }
+.sales-cust-link { color: var(--taupe-dark); font-weight: 700; cursor: pointer; text-decoration: underline; }
+.prepaid-hint-box {
+  background: #fdf6ec; border: 1px solid #ebd7b7; color: #7a5422;
+  padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; margin-bottom: 10px;
+}
