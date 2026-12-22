@@ -1,9 +1,10 @@
-// 아미뷰티 프로급 클라우드 CRM v2.9 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.0 핵심 로직
 (function () {
-  const APP_VERSION = "2.9";
+  const APP_VERSION = "3.0";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
+  const API_PIN = "7972";
   const ICLOUD_API_BASE = "https://teammaster0824--amibeauty-icloud-bridge-web.us-east.modal.run";
 
   let state = loadState();
@@ -11,6 +12,8 @@
   let icloudMeta = { updatedAt: "", count: 0, error: "" };
   let weekOffset = 0;
   let hideCalendarSales = localStorage.getItem("ami_hide_cal_sales") === "1";
+  let loginRole = "staff"; // admin | staff | guest
+  let tomorrowSmsMessages = [];
   let selectedCustId = null;
   let lastCloudLoadAt = 0;
   let memoAutoTimer = null;
@@ -182,7 +185,7 @@
     const badge = document.getElementById("icloudSyncBadge");
     if (badge) badge.textContent = "iCloud 직장 캘린더 실시간 연결 중...";
     try {
-      const apiUrl = `${ICLOUD_API_BASE}/events?pin=${encodeURIComponent(state.pin || "7972")}&t=${Date.now()}`;
+      const apiUrl = `${ICLOUD_API_BASE}/events?pin=${encodeURIComponent(API_PIN)}&t=${Date.now()}`;
       const res = await fetch(apiUrl, { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const doc = await res.json();
@@ -346,7 +349,10 @@
       localStorage.removeItem(STORE_KEY);
     }
     return {
+      adminPin: "2936",
+      staffPin: "7972",
       pin: "7972",
+      smsTemplate: "",
       bookings: [],
       portfolio: [],
       customers: []
@@ -363,7 +369,7 @@
     const res = await fetch(`${ICLOUD_API_BASE}/crm/media`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pin: state.pin || "7972", dataUrl, ext })
+      body: JSON.stringify({ pin: API_PIN, dataUrl, ext })
     });
     if (!res.ok) throw new Error("미디어 업로드 실패: HTTP " + res.status);
     const data = await res.json();
@@ -376,7 +382,7 @@
       const res = await fetch(`${ICLOUD_API_BASE}/crm/state`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: state.pin || "7972", state })
+        body: JSON.stringify({ pin: API_PIN, state })
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
@@ -390,13 +396,16 @@
   window.loadCloudState = async function (showToast = false) {
     try {
       setCloudBadge("☁️ 클라우드 불러오는 중...");
-      const res = await fetch(`${ICLOUD_API_BASE}/crm/state?pin=${encodeURIComponent(state.pin || "7972")}&t=${Date.now()}`, { cache: "no-store" });
+      const res = await fetch(`${ICLOUD_API_BASE}/crm/state?pin=${encodeURIComponent(API_PIN)}&t=${Date.now()}`, { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const doc = await res.json();
       if (doc.ok && doc.state) {
         state = {
           ...doc.state,
+          adminPin: doc.state.adminPin || state.adminPin || "2936",
+          staffPin: doc.state.staffPin || state.staffPin || "7972",
           pin: doc.state.pin || state.pin || "7972",
+          smsTemplate: doc.state.smsTemplate || state.smsTemplate || "",
           bookings: Array.isArray(doc.state.bookings) ? doc.state.bookings : [],
           customers: (doc.state.customers || []).map(normalizeCustomer),
           portfolio: Array.isArray(doc.state.portfolio) ? doc.state.portfolio : []
@@ -468,11 +477,25 @@
   });
 
   // ================= 로그인 (30일 자동 로그인 유지) =================
+  function applyRoleUI() {
+    const isAdmin = loginRole === "admin";
+    document.querySelectorAll("[data-view='settings']").forEach((btn) => {
+      btn.style.display = isAdmin ? "" : "none";
+    });
+    const mNav = document.getElementById("mobileNav");
+    if (mNav) mNav.classList.toggle("staff-mode", !isAdmin);
+    const rBadge = document.getElementById("roleBadge");
+    if (rBadge) {
+      rBadge.textContent = guestMode ? "손님 동의서 모드" : (isAdmin ? "👑 원장님 모드" : "👤 직원 모드");
+    }
+  }
+
   function enterApp() {
     guestMode = false;
     document.getElementById("loginScreen").classList.add("hidden");
     document.getElementById("appShell").classList.remove("hidden");
     document.getElementById("guestBackBtn").classList.add("hidden");
+    applyRoleUI();
     switchView("calendar");
     renderAll();
     syncICloudEvents(false);
@@ -486,14 +509,20 @@
 
   window.tryLogin = function () {
     const val = document.getElementById("pinInput").value.trim();
-    if (val === state.pin) {
-      try {
-        localStorage.setItem(AUTH_KEY, JSON.stringify({ pin: state.pin, exp: Date.now() + 30 * 86400000 }));
-      } catch (e) { /* 저장 무시 */ }
-      enterApp();
+    const adminPin = state.adminPin || "2936";
+    const staffPin = state.staffPin || "7972";
+    if (val === adminPin) {
+      loginRole = "admin";
+    } else if (val === staffPin) {
+      loginRole = "staff";
     } else {
-      alert("비밀번호가 올바르지 않습니다. (초기 비밀번호: 7972)");
+      alert("비밀번호가 올바르지 않습니다.");
+      return;
     }
+    try {
+      localStorage.setItem(AUTH_KEY, JSON.stringify({ role: loginRole, pin: val, exp: Date.now() + 30 * 86400000 }));
+    } catch (e) { /* 저장 무시 */ }
+    enterApp();
   };
 
   document.getElementById("pinInput").addEventListener("keydown", function (e) {
@@ -502,9 +531,11 @@
 
   window.openGuestConsent = function () {
     guestMode = true;
+    loginRole = "guest";
     document.getElementById("loginScreen").classList.add("hidden");
     document.getElementById("appShell").classList.remove("hidden");
     document.getElementById("guestBackBtn").classList.remove("hidden");
+    applyRoleUI();
     switchView("consent");
   };
 
@@ -520,13 +551,18 @@
       alert("손님용 동의서 모드입니다. 관리자 화면은 잠금 해제 후 이용하세요.");
       return;
     }
+    if (name === "settings" && loginRole !== "admin") {
+      alert("원장님 전용 메뉴입니다. 원장님 비밀번호로 로그인해 주세요.");
+      return;
+    }
+    const targetView = document.getElementById("view-" + name);
+    if (!targetView) return;
     document.querySelectorAll(".tab-view").forEach((v) => v.classList.remove("active"));
-    document.getElementById("view-" + name).classList.add("active");
+    targetView.classList.add("active");
     document.querySelectorAll(".side-btn, .mobile-nav button").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-view") === name);
     });
     if (name === "calendar") renderCalendar();
-    if (name === "portfolio") renderPortfolioView();
     if (name === "chart") renderChartView();
     if (name === "settings") renderSalesAndFollowup();
   };
@@ -559,7 +595,7 @@
   };
 
   window.jumpToSalesDate = function (iso) {
-    if (!iso) return;
+    if (!iso || loginRole !== "admin") return;
     salesPreset = "custom";
     salesStartDate = iso;
     salesEndDate = iso;
@@ -702,11 +738,60 @@
     return `sms:${clean}${sep}body=${encodeURIComponent(body || "")}`;
   }
 
+  const DEFAULT_SMS_TEMPLATE = [
+    "안녕하세요, 아미뷰티센터입니다 :)",
+    "내일 {날짜} {시간} 예약 안내드립니다.",
+    "",
+    "📍 오시는 길 (주차 가능)",
+    "대구 남구 중앙대로 212, 2층 아미뷰티",
+    "https://map.naver.com/p/place/1112502392"
+  ].join("\n");
+
+  function formatKoreanDate(iso) {
+    const d = parseLocalISO(iso);
+    const yoil = ["일", "월", "화", "수", "목", "금", "토"][d.getDay()];
+    return `${d.getMonth() + 1}월 ${d.getDate()}일(${yoil})`;
+  }
+
+  function renderTomorrowSmsText(iso, startTime) {
+    const tpl = (state.smsTemplate && state.smsTemplate.trim()) ? state.smsTemplate : DEFAULT_SMS_TEMPLATE;
+    return tpl
+      .replace(/\{날짜\}/g, formatKoreanDate(iso))
+      .replace(/\{시간\}/g, startTime || "");
+  }
+
+  window.toggleSmsTplBox = function () {
+    const box = document.getElementById("smsTplBox");
+    if (box) box.classList.toggle("hidden");
+  };
+
+  window.saveSmsTemplate = function () {
+    const inp = document.getElementById("smsTplInput");
+    if (!inp) return;
+    const val = inp.value.trim();
+    if (!val) {
+      alert("안내 문구를 입력해 주세요.");
+      return;
+    }
+    state.smsTemplate = val;
+    saveState();
+    window.openTomorrowSmsModal();
+    alert("예약 안내 문구가 저장되었습니다! (폰·아이패드·PC 전체 자동 반영)");
+  };
+
+  window.resetSmsTemplate = function () {
+    state.smsTemplate = "";
+    saveState();
+    window.openTomorrowSmsModal();
+  };
+
   window.openTomorrowSmsModal = function () {
     const tomorrow = todayISO(1);
     const list = icloudEvents
       .filter((e) => e.date === tomorrow && !e.allDay)
       .sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
+    tomorrowSmsMessages = [];
+    const curTpl = (state.smsTemplate && state.smsTemplate.trim()) ? state.smsTemplate : DEFAULT_SMS_TEMPLATE;
 
     const rowsHtml = list
       .map((ev, idx) => {
@@ -715,31 +800,44 @@
           (c) => guessed && (c.name === guessed || c.name.startsWith(guessed) || ev.title.includes(c.name))
         );
         const cust = matches.find((c) => c.phone && c.phone !== "연락처 미등록") || matches[0];
-        const custName = (cust && cust.name) || guessed || ev.title;
         const phone = (cust && cust.phone) || "";
-        const msg = `안녕하세요 ${custName}님, 아미뷰티센터입니다 :) 내일(${tomorrow}) ${ev.startTime} 예약 확인 안내드립니다. 편히 방문해 주세요!`;
+        const msg = renderTomorrowSmsText(tomorrow, ev.startTime);
+        tomorrowSmsMessages.push(msg);
         const smsHref = buildSmsHref(phone, msg);
         return `
         <div class="visit-row" style="flex-wrap:wrap;">
-          <div style="flex:1; min-width:200px;">
+          <div style="flex:1; min-width:190px;">
             <b style="color:var(--taupe-dark);">${escapeHtml(ev.startTime)} · ${escapeHtml(ev.title)}</b><br />
             <span style="font-size:12px; color:var(--muted);">${phone ? escapeHtml(phone) : "연락처 미등록"}${matches.length > 1 ? ` (동명이인 ${matches.length}명)` : ""}</span>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             ${smsHref ? `<a class="btn btn-sm" style="text-decoration:none;" href="${smsHref}">💬 문자 보내기</a>` : ""}
-            <button type="button" class="btn btn-sm btn-outline" onclick="copyTextMsg(${idx}, '${escapeHtml(msg)}')">📋 문구 복사</button>
+            <button type="button" class="btn btn-sm btn-kakao" onclick="shareTomorrowKakao(${idx})">💛 카톡 보내기</button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="copyTextMsg(${idx})">📋 문구 복사</button>
           </div>
         </div>`;
       })
       .join("");
 
     document.getElementById("tomorrowSmsBody").innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <h3>📩 내일(${tomorrow}) 예약 확인 문자 (${list.length}건)</h3>
-        <button class="btn btn-sm btn-outline" onclick="closeTomorrowSmsModal()">닫기</button>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+        <h3>📩 내일(${formatKoreanDate(tomorrow)}) 예약 안내 (${list.length}건)</h3>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-sm btn-outline" onclick="toggleSmsTplBox()">✏️ 안내 문구 수정</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="closeTomorrowSmsModal()">닫기</button>
+        </div>
       </div>
-      <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
-        아이폰/아이패드에서 [💬 문자 보내기]를 누르면 고객 번호와 예약 안내 문구가 자동으로 입력되어 비용 0원으로 바로 보낼 수 있습니다.
+      <div id="smsTplBox" class="hidden" style="background:#faf8f5; border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px;">
+        <b style="font-size:12px; color:var(--taupe-dark); display:block; margin-bottom:4px;">예약 안내 기본 문구 편집 ({날짜}, {시간}은 자동 치환)</b>
+        <textarea id="smsTplInput" rows="6" style="font-size:13px; line-height:1.5; margin-bottom:8px;">${escapeHtml(curTpl)}</textarea>
+        <div style="display:flex; gap:6px; justify-content:flex-end;">
+          <button type="button" class="btn btn-sm btn-outline" onclick="resetSmsTemplate()">기본 문구 복원</button>
+          <button type="button" class="btn btn-sm" onclick="saveSmsTemplate()">문구 저장</button>
+        </div>
+      </div>
+      <p style="font-size:12px; color:var(--muted); margin-bottom:10px;">
+        • <b>[💛 카톡 보내기]</b>: 휴대폰에서 공유창이 바로 떠서 카카오톡 손님 톡방에 바로 보냅니다.<br />
+        • <b>[💬 문자 보내기]</b>: 고객 번호와 문구가 자동 입력되어 무료 문자(0원)로 보냅니다.
       </p>
       ${rowsHtml || '<p style="font-size:13px; color:var(--muted); text-align:center; padding:24px 0;">내일 등록된 예약이 없습니다.</p>'}
     `;
@@ -750,9 +848,30 @@
     document.getElementById("tomorrowSmsModal").classList.remove("open");
   };
 
-  window.copyTextMsg = function (_idx, msg) {
+  window.shareTomorrowKakao = async function (idx) {
+    const msg = tomorrowSmsMessages[idx] || "";
+    if (!msg) return;
+    if (navigator.share) {
+      try {
+        await navigator.share({ text: msg });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(msg).then(() => alert("문자 문구가 복사되었습니다:\n\n" + msg));
+      await navigator.clipboard.writeText(msg);
+      alert("PC 화면에서는 공유창 대신 문구가 복사되었습니다!\n카톡방에 바로 붙여넣기(Ctrl+V) 하세요.\n\n" + msg);
+    } else {
+      alert(msg);
+    }
+  };
+
+  window.copyTextMsg = function (idx) {
+    const msg = tomorrowSmsMessages[idx] || "";
+    if (!msg) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(msg).then(() => alert("안내 문구가 복사되었습니다:\n\n" + msg));
     } else {
       alert(msg);
     }
@@ -838,7 +957,7 @@
     try {
       const hrefQ = ev && ev.href ? `&href=${encodeURIComponent(ev.href)}` : "";
       const res = await fetch(
-        `${ICLOUD_API_BASE}/events/${encodeURIComponent(evId)}?pin=${encodeURIComponent(state.pin || "7972")}${hrefQ}`,
+        `${ICLOUD_API_BASE}/events/${encodeURIComponent(evId)}?pin=${encodeURIComponent(API_PIN)}${hrefQ}`,
         { method: "DELETE" }
       );
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -947,7 +1066,7 @@
         method: isEdit ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          pin: state.pin || "7972",
+          pin: API_PIN,
           date,
           startTime,
           durationMin: dur,
@@ -2889,7 +3008,7 @@
       const res = await fetch(`${ICLOUD_API_BASE}/crm/ai-compare`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: state.pin || "7972", beforeUrls, afterUrls, prog })
+        body: JSON.stringify({ pin: API_PIN, beforeUrls, afterUrls, prog })
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
@@ -3037,167 +3156,11 @@
   let pfFilteredIds = [];
   let pfViewerIndex = 0;
 
-  function getAllPortfolio() {
-    return [...(state.portfolio || []), ...DEFAULT_PORTFOLIO];
-  }
-
-  window.renderPortfolioView = function () {
-    const cats = ["전체", "이중턱·턱선", "리프팅·윤곽", "모공·피부결", "바디·슬림", "눈매·스페셜"];
-    const devs = ["전체", "티리온X 온다", "엑스터", "셀룩스", "하이드론에어", "플라즈마"];
-
-    document.getElementById("pfCatChips").innerHTML = cats
-      .map((c) => `<button type="button" class="m-cat-btn ${pfCatFilter === c ? "active" : ""}" onclick="setPfFilter('cat', '${c}')">${c}</button>`)
-      .join("");
-    document.getElementById("pfDevChips").innerHTML = devs
-      .map((d) => `<button type="button" class="m-cat-btn ${pfDevFilter === d ? "active" : ""}" onclick="setPfFilter('dev', '${d}')">${d}</button>`)
-      .join("");
-
-    const list = getAllPortfolio().filter(
-      (item) => (pfCatFilter === "전체" || item.cat === pfCatFilter) && (pfDevFilter === "전체" || item.dev === pfDevFilter)
-    );
-    pfFilteredIds = list.map((x) => x.id);
-
-    document.getElementById("pfGrid").innerHTML =
-      list
-        .map((item) => `
-      <div class="pf-card" onclick="openPfViewer('${item.id}')">
-        <img src="${item.img}" alt="${escapeHtml(item.title)}" />
-        <div class="pf-card-body">
-          <div class="pf-tags">
-            <span class="pf-tag">${escapeHtml(item.cat)}</span>
-            <span class="pf-tag" style="background:#fdf0f3; color:#b52b4f;">${escapeHtml(item.dev)}</span>
-          </div>
-          <b>${escapeHtml(item.title)}</b>
-          <span style="font-size:12px; color:var(--muted);">${escapeHtml(item.note)}</span>
-        </div>
-      </div>`)
-        .join("") || '<div class="card" style="grid-column:1/-1; text-align:center; color:var(--muted);">선택한 조건의 상담 사진이 없습니다.</div>';
-  };
-
-  window.setPfFilter = function (kind, val) {
-    if (kind === "cat") pfCatFilter = val;
-    if (kind === "dev") pfDevFilter = val;
-    renderPortfolioView();
-  };
-
-  window.openPfViewer = function (id) {
-    const idx = pfFilteredIds.indexOf(id);
-    pfViewerIndex = idx >= 0 ? idx : 0;
-    renderPfViewerModal();
-    document.getElementById("pfViewerModal").classList.add("open");
-  };
-
-  function renderPfViewerModal() {
-    const all = getAllPortfolio();
-    const id = pfFilteredIds[pfViewerIndex];
-    const item = all.find((x) => x.id === id) || all[0];
-    if (!item) return;
-    const isCustom = String(item.id).startsWith("custom_");
-    document.getElementById("pfViewerBody").innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
-        <div>
-          <span class="pf-tag">${escapeHtml(item.cat)}</span>
-          <span class="pf-tag" style="background:#fdf0f3; color:#b52b4f;">${escapeHtml(item.dev)}</span>
-        </div>
-        <div style="display:flex; gap:6px;">
-          ${isCustom ? `<button type="button" class="btn btn-sm btn-outline" onclick="openEditPortfolioModal('${item.id}')">✏️ 수정</button><button type="button" class="btn btn-sm btn-danger" onclick="deleteCustomPortfolio('${item.id}')">🗑 삭제</button>` : ""}
-          <button type="button" class="btn btn-sm btn-outline" onclick="closePfViewer()">닫기</button>
-        </div>
-      </div>
-      <img src="${item.img}" alt="${escapeHtml(item.title)}" style="width:100%; max-height:62vh; object-fit:contain; border-radius:10px; background:#1c1917; margin-bottom:12px;" />
-      <h3 style="font-size:18px; color:var(--taupe-dark); margin-bottom:4px;">${escapeHtml(item.title)}</h3>
-      <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">${escapeHtml(item.note)}</p>
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <button type="button" class="btn btn-outline" onclick="stepPfViewer(-1)">◀ 이전 사진</button>
-        <span style="font-size:12px; color:var(--muted);">${pfViewerIndex + 1} / ${pfFilteredIds.length}</span>
-        <button type="button" class="btn btn-outline" onclick="stepPfViewer(1)">다음 사진 ▶</button>
-      </div>
-    `;
-  }
-
-  window.stepPfViewer = function (dir) {
-    if (!pfFilteredIds.length) return;
-    pfViewerIndex = (pfViewerIndex + dir + pfFilteredIds.length) % pfFilteredIds.length;
-    renderPfViewerModal();
-  };
-
-  window.closePfViewer = function () {
-    document.getElementById("pfViewerModal").classList.remove("open");
-  };
-
-  window.openPfAddModal = function () {
-    document.getElementById("pfNewTitle").value = "";
-    document.getElementById("pfNewNote").value = "";
-    document.getElementById("pfNewFile").value = "";
-    document.getElementById("pfAddModal").classList.add("open");
-  };
-  window.closePfAddModal = function () {
-    document.getElementById("pfAddModal").classList.remove("open");
-  };
-
-  window.saveNewPortfolio = async function () {
-    const title = document.getElementById("pfNewTitle").value.trim();
-    const cat = document.getElementById("pfNewCat").value;
-    const dev = document.getElementById("pfNewDev").value;
-    const note = document.getElementById("pfNewNote").value.trim() || `${cat} · ${dev} 상담 사례`;
-    const file = document.getElementById("pfNewFile").files[0];
-    if (!title || !file) {
-      alert("제목과 사진을 선택해 주세요.");
-      return;
-    }
-    const imgData = await compressPhotoFile(file, 1000, 0.82);
-    const cloudImgUrl = await uploadMediaToCloud(imgData, "jpg");
-    state.portfolio = state.portfolio || [];
-    state.portfolio.unshift({ id: "custom_" + Date.now(), title, cat, dev, img: cloudImgUrl, note });
-    saveState();
-    closePfAddModal();
-    renderPortfolioView();
-  };
-
-  window.openEditPortfolioModal = function (id) {
-    const item = (state.portfolio || []).find((x) => x.id === id);
-    if (!item) return;
-    closePfViewer();
-    document.getElementById("editModalBody").innerHTML = `
-      <h3 style="margin-bottom:12px;">✏️ 상담 포트폴리오 수정</h3>
-      <div class="field"><label>제목</label><input type="text" id="epfTitle" value="${escapeHtml(item.title)}" /></div>
-      <div class="grid-2">
-        <div class="field"><label>부위 · 시술별</label><input type="text" id="epfCat" value="${escapeHtml(item.cat)}" /></div>
-        <div class="field"><label>기계 · 장비별</label><input type="text" id="epfDev" value="${escapeHtml(item.dev)}" /></div>
-      </div>
-      <div class="field"><label>상담 설명</label><input type="text" id="epfNote" value="${escapeHtml(item.note)}" /></div>
-      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
-        <button class="btn btn-outline" onclick="closeEditModal()">취소</button>
-        <button class="btn" onclick="saveEditPortfolio('${id}')">저장</button>
-      </div>
-    `;
-    document.getElementById("editModal").classList.add("open");
-  };
-
-  window.saveEditPortfolio = function (id) {
-    const item = (state.portfolio || []).find((x) => x.id === id);
-    if (!item) return;
-    item.title = document.getElementById("epfTitle").value.trim() || item.title;
-    item.cat = document.getElementById("epfCat").value.trim() || item.cat;
-    item.dev = document.getElementById("epfDev").value.trim() || item.dev;
-    item.note = document.getElementById("epfNote").value.trim();
-    saveState();
-    closeEditModal();
-    renderPortfolioView();
-  };
-
-  window.deleteCustomPortfolio = function (id) {
-    if (!confirm("이 상담 사진을 삭제할까요?")) return;
-    state.portfolio = (state.portfolio || []).filter((x) => x.id !== id);
-    saveState();
-    closePfViewer();
-    renderPortfolioView();
-  };
-
-  // ================= 일/월/기간 매출 정산판 · 상세표 · 엑셀 · 재방문 알림 (v2.7) =================
+  // ================= 일/월/기간 매출 정산판 · 세무신고용 장부 (v3.0) =================
   function getSalesRangeBounds(preset) {
     const today = todayISO(0);
     const d = parseLocalISO(today);
+    const yr = d.getFullYear();
     if (preset === "today") return [today, today];
     if (preset === "yesterday") {
       const y = todayISO(-1);
@@ -3213,6 +3176,13 @@
       const lastPrev = new Date(d.getFullYear(), d.getMonth(), 0);
       return [formatLocalDate(firstPrev), formatLocalDate(lastPrev)];
     }
+    if (preset === "q1") return [`${yr}-01-01`, `${yr}-03-31`];
+    if (preset === "q2") return [`${yr}-04-01`, `${yr}-06-30`];
+    if (preset === "q3") return [`${yr}-07-01`, `${yr}-09-30`];
+    if (preset === "q4") return [`${yr}-10-01`, `${yr}-12-31`];
+    if (preset === "h1") return [`${yr}-01-01`, `${yr}-06-30`];
+    if (preset === "h2") return [`${yr}-07-01`, `${yr}-12-31`];
+    if (preset === "year") return [`${yr}-01-01`, `${yr}-12-31`];
     if (preset === "all") return ["", ""];
     return [salesStartDate, salesEndDate];
   }
@@ -3235,6 +3205,7 @@
   };
 
   let lastSalesRows = [];
+  let lastSalesMeta = { rangeTitle: "", periodReal: 0, byMethod: {} };
 
   window.downloadSalesCsv = function () {
     if (!lastSalesRows.length) {
@@ -3254,10 +3225,67 @@
     a.click();
   };
 
+  window.downloadTaxCsv = function () {
+    if (!lastSalesRows.length) {
+      alert("선택한 기간에 세무 장부로 내보낼 내역이 없습니다.");
+      return;
+    }
+    const escCsv = (val) => `"${String(val == null ? "" : val).replace(/"/g, '""')}"`;
+    const netTotal = lastSalesMeta.periodReal || 0;
+    const supplyTotal = Math.round(netTotal / 1.1);
+    const vatTotal = netTotal - supplyTotal;
+    const bm = lastSalesMeta.byMethod || {};
+
+    let refundTotal = 0;
+    const byMonth = {};
+    lastSalesRows.forEach((r) => {
+      const ym = (r.date || "").slice(0, 7) || "미상";
+      if (!byMonth[ym]) byMonth[ym] = { cnt: 0, card: 0, cash: 0, transfer: 0, naverPay: 0, refund: 0, net: 0 };
+      const mObj = byMonth[ym];
+      mObj.cnt += 1;
+      mObj.card += r.bd.card;
+      mObj.cash += r.bd.cash;
+      mObj.transfer += r.bd.transfer;
+      mObj.naverPay += r.bd.naverPay;
+      mObj.net += r.realTotal;
+      if (r.realTotal < 0) {
+        refundTotal += r.realTotal;
+        mObj.refund += r.realTotal;
+      }
+    });
+
+    const lines = [];
+    lines.push(["[1. 아미뷰티 세무신고용 기간 요약]", lastSalesMeta.rangeTitle].map(escCsv).join(","));
+    lines.push(["순매출 합계(VAT포함)", "공급가액", "부가세(10%)", "카드", "현금", "계좌이체", "네이버페이", "환불(차감)합계"].map(escCsv).join(","));
+    lines.push([netTotal, supplyTotal, vatTotal, bm["카드"] || 0, bm["현금"] || 0, bm["계좌이체"] || 0, bm["네이버페이"] || 0, refundTotal].map(escCsv).join(","));
+    lines.push("");
+    lines.push(["[2. 월별 매출 요약표]"].map(escCsv).join(","));
+    lines.push(["월", "건수", "카드", "현금", "계좌이체", "네이버페이", "환불액", "순매출(합계)", "공급가액", "부가세"].map(escCsv).join(","));
+    Object.keys(byMonth).sort().forEach((ym) => {
+      const m = byMonth[ym];
+      const sup = Math.round(m.net / 1.1);
+      lines.push([ym, m.cnt, m.card, m.cash, m.transfer, m.naverPay, m.refund, m.net, sup, m.net - sup].map(escCsv).join(","));
+    });
+    lines.push("");
+    lines.push(["[3. 세무신고용 건별 상세 내역]"].map(escCsv).join(","));
+    lines.push(["날짜", "구분", "고객명", "시술·관리명", "결제수단", "공급가액", "부가세", "합계금액", "담당원장", "메모"].map(escCsv).join(","));
+    lastSalesRows.forEach((r) => {
+      const kind = r.realTotal < 0 ? "환불" : (r.realTotal > 0 ? "매출" : "차감");
+      const sup = Math.round(r.realTotal / 1.1);
+      const vat = r.realTotal - sup;
+      lines.push([r.date, kind, r.custName, r.name, r.methodDisplay, sup, vat, r.realTotal, r.staff, r.memo].map(escCsv).join(","));
+    });
+
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `amibeauty_세무신고장부_${salesStartDate || "전체"}_${salesEndDate || "전체"}.csv`;
+    a.click();
+  };
+
   function renderSalesAndFollowup() {
     const sBox = document.getElementById("salesSummaryBox");
-    const fBox = document.getElementById("followupBox");
-    if (!sBox || !fBox) return;
+    if (!sBox) return;
 
     if (!salesStartDate && !salesEndDate && salesPreset === "month") {
       const [s, e] = getSalesRangeBounds("month");
@@ -3272,14 +3300,10 @@
     let periodDeductAmt = 0;
     let periodDeductCnt = 0;
     const byMethod = { "카드": 0, "현금": 0, "계좌이체": 0, "네이버페이": 0, "미수금": 0 };
-    const byStaff = {}; // { staff: { cnt, amt } }
+    const byStaff = {};
     const rows = [];
 
-    const todayMs = parseLocalISO(today).getTime();
-    const followups = [];
-
     state.customers.forEach((c) => {
-      let lastDate = c.last_visit_date || "";
       (c.visits || []).forEach((v) => {
         const bd = calcRealBreakdown(v);
         const m = cleanMethodName(v.method);
@@ -3314,20 +3338,13 @@
             name: v.name || "",
             methodDisplay: formatMethodDetail(v),
             realTotal: bd.realTotal,
+            bd,
             deductAmt,
             staff: st,
             memo: v.memo || ""
           });
         }
-        if (vDate && vDate > lastDate) lastDate = vDate;
       });
-
-      const rem = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
-      const daysDiff = lastDate ? Math.floor((todayMs - parseLocalISO(lastDate).getTime()) / 86400000) : 0;
-      if (rem === 1 || (lastDate && daysDiff >= 14 && daysDiff <= 180)) {
-        const reason = rem === 1 ? "잔여 회원권 1회" : `마지막 방문 ${daysDiff}일 경과`;
-        followups.push({ name: c.name, phone: c.phone, reason, id: c.id });
-      }
     });
 
     rows.sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.realTotal - a.realTotal);
@@ -3339,6 +3356,13 @@
       { k: "week", label: "이번 주" },
       { k: "month", label: "이번 달" },
       { k: "prev_month", label: "지난 달" },
+      { k: "q1", label: "1분기" },
+      { k: "q2", label: "2분기" },
+      { k: "q3", label: "3분기" },
+      { k: "q4", label: "4분기" },
+      { k: "h1", label: "상반기" },
+      { k: "h2", label: "하반기" },
+      { k: "year", label: "올해 전체" },
       { k: "all", label: "전체" }
     ];
     const presetHtml = presets
@@ -3346,6 +3370,7 @@
       .join("");
 
     const rangeTitle = salesStartDate || salesEndDate ? `${salesStartDate || "처음"} ~ ${salesEndDate || "오늘"}` : "전체 기간";
+    lastSalesMeta = { rangeTitle, periodReal, byMethod };
     const methodHtml = Object.entries(byMethod)
       .map(([k, v]) => `<div class="stat-box"><span>${escapeHtml(k)}</span><b>${v.toLocaleString()}원</b></div>`)
       .join("");
@@ -3367,7 +3392,10 @@
     sBox.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         <h3>📊 일 · 월 · 기간 매출 정산판 (${escapeHtml(rangeTitle)})</h3>
-        <button type="button" class="btn btn-sm btn-outline" onclick="downloadSalesCsv()">📥 엑셀(CSV) 내려받기</button>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" onclick="downloadTaxCsv()">🧾 세무신고용 장부(엑셀)</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="downloadSalesCsv()">📥 일반 매출 엑셀</button>
+        </div>
       </div>
       <div class="sales-filter-bar">
         ${presetHtml}
@@ -3392,50 +3420,33 @@
           <tbody>${tableRowsHtml || '<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:20px;">선택한 기간에 결제·시술 내역이 없습니다.</td></tr>'}</tbody>
         </table>
       </div>
-      ${rows.length > 150 ? `<p style="font-size:11px; color:var(--muted); margin-top:6px;">※ 화면에는 최신 150건까지 표시되며, 전체 ${rows.length}건은 [📥 엑셀(CSV) 내려받기]로 모두 확인하실 수 있습니다.</p>` : ""}
-    `;
-
-    const fHtml = followups
-      .slice(0, 50)
-      .map((f) => {
-        const msg = `안녕하세요 ${f.name}님, 아미뷰티센터입니다 :) 지난번 관리 후 컨디션은 어떠신가요? 편하신 시간에 들러주시면 상태 체크 도와드릴게요!`;
-        const smsHref = buildSmsHref(f.phone, msg);
-        return `
-      <div class="visit-row">
-        <div><b>${escapeHtml(f.name)}</b> (${escapeHtml(f.phone || "-")}) <span class="badge b-no" style="margin-left:6px;">${escapeHtml(f.reason)}</span></div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          ${smsHref ? `<a class="btn btn-sm" style="text-decoration:none;" href="${smsHref}">💬 문자</a>` : ""}
-          <button type="button" class="btn btn-sm btn-outline" onclick="copyFollowupMsg('${escapeHtml(f.name)}')">멘트 복사</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="jumpToCustomer(${f.id})">차트</button>
-        </div>
-      </div>`;
-      })
-      .join("");
-
-    fBox.innerHTML = `
-      <h3 style="margin-bottom:10px;">🔔 연락할 손님 (${followups.length}명)</h3>
-      ${fHtml || '<p style="font-size:13px; color:var(--muted);">현재 재방문 안내 대상 고객이 없습니다.</p>'}
+      ${rows.length > 150 ? `<p style="font-size:11px; color:var(--muted); margin-top:6px;">※ 화면에는 최신 150건까지 표시되며, 전체 ${rows.length}건은 [🧾 세무신고용 장부(엑셀)]로 모두 확인하실 수 있습니다.</p>` : ""}
     `;
   }
 
-  window.copyFollowupMsg = function (name) {
-    const msg = `안녕하세요 ${name}님, 아미뷰티센터입니다 :) 지난번 관리 후 컨디션은 어떠신가요? 편하신 시간에 들러주시면 상태 체크 도와드릴게요!`;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(msg).then(() => alert("재방문 안내 멘트가 복사되었습니다:\n\n" + msg));
-    } else {
-      alert(msg);
-    }
-  };
-
-  // ================= 설정 · 백업 =================
-  window.changePin = function () {
-    const np = document.getElementById("newPinInput").value.trim();
-    if (np.length < 4) {
-      alert("4자리 이상 입력해 주세요.");
+  // ================= 설정 · 권한별 비밀번호 · 백업 =================
+  window.changeRolePins = function () {
+    const ap = document.getElementById("newAdminPinInput").value.trim();
+    const sp = document.getElementById("newStaffPinInput").value.trim();
+    if (!ap && !sp) {
+      alert("변경할 비밀번호를 입력해 주세요.");
       return;
     }
-    state.pin = np;
+    const nextAdmin = ap || state.adminPin || "2936";
+    const nextStaff = sp || state.staffPin || "7972";
+    if (nextAdmin.length < 4 || nextStaff.length < 4) {
+      alert("비밀번호는 4자리 이상 입력해 주세요.");
+      return;
+    }
+    if (nextAdmin === nextStaff) {
+      alert("원장님 비밀번호와 직원 비밀번호는 서로 달라야 합니다.");
+      return;
+    }
+    state.adminPin = nextAdmin;
+    state.staffPin = nextStaff;
     saveState();
+    document.getElementById("newAdminPinInput").value = "";
+    document.getElementById("newStaffPinInput").value = "";
     alert("비밀번호가 변경되었습니다.");
   };
 
@@ -3468,17 +3479,24 @@
 
   function renderAll() {
     renderCalendar();
-    renderPortfolioView();
     renderChartView();
-    renderSalesAndFollowup();
+    if (loginRole === "admin") renderSalesAndFollowup();
     setDiagramMode("dot");
   }
 
   // 30일 자동 로그인 복원
   try {
     const savedAuth = JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
-    if (savedAuth && savedAuth.pin === state.pin && savedAuth.exp > Date.now()) {
-      enterApp();
+    const adminPin = state.adminPin || "2936";
+    const staffPin = state.staffPin || "7972";
+    if (savedAuth && savedAuth.exp > Date.now()) {
+      if (savedAuth.pin === adminPin) {
+        loginRole = "admin";
+        enterApp();
+      } else if (savedAuth.pin === staffPin) {
+        loginRole = "staff";
+        enterApp();
+      }
     }
   } catch (e) { /* 무시 */ }
 })();
