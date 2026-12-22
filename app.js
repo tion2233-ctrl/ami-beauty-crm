@@ -206,22 +206,27 @@
   function calcRealBreakdown(v) {
     const m = cleanMethodName(v.method);
     const amt = Number(v.amount || 0);
-    if (m === "회원권 차감" || m === "선불액 차감" || m === "포인트 차감" || m === "전액할인" || m === "미수금") {
-      return { card: 0, cash: 0, transfer: 0, naverPay: 0, realTotal: 0 };
+    if (m === "회원권 차감" || m === "선불액 차감" || m === "포인트 차감" || m === "전액할인") {
+      return { card: 0, cash: 0, transfer: 0, naverPay: 0, unpaid: 0, realTotal: 0 };
+    }
+    if (m === "미수금") {
+      const unp = Number(v.unpaidAmount || 0) || amt;
+      return { card: 0, cash: 0, transfer: 0, naverPay: 0, unpaid: unp, realTotal: unp };
     }
     if (m === "카드+현금" || m === "복합결제") {
       const card = Number(v.cardAmount || 0);
       const cash = Number(v.cashAmount || 0);
       const transfer = Number(v.transferAmount || 0);
       const naverPay = Number(v.naverPayAmount || 0);
-      const sum = card + cash + transfer + naverPay;
-      if (sum > 0) return { card, cash, transfer, naverPay, realTotal: sum };
-      return { card: amt, cash: 0, transfer: 0, naverPay: 0, realTotal: amt };
+      const unpaid = Number(v.unpaidAmount || 0);
+      const sum = card + cash + transfer + naverPay + unpaid;
+      if (card !== 0 || cash !== 0 || transfer !== 0 || naverPay !== 0 || unpaid !== 0) return { card, cash, transfer, naverPay, unpaid, realTotal: sum };
+      return { card: amt, cash: 0, transfer: 0, naverPay: 0, unpaid: 0, realTotal: amt };
     }
-    if (m === "현금") return { card: 0, cash: amt, transfer: 0, naverPay: 0, realTotal: amt };
-    if (m === "계좌이체") return { card: 0, cash: 0, transfer: amt, naverPay: 0, realTotal: amt };
-    if (m === "네이버페이") return { card: 0, cash: 0, transfer: 0, naverPay: amt, realTotal: amt };
-    return { card: amt, cash: 0, transfer: 0, naverPay: 0, realTotal: amt };
+    if (m === "현금") return { card: 0, cash: amt, transfer: 0, naverPay: 0, unpaid: 0, realTotal: amt };
+    if (m === "계좌이체") return { card: 0, cash: 0, transfer: amt, naverPay: 0, unpaid: 0, realTotal: amt };
+    if (m === "네이버페이") return { card: 0, cash: 0, transfer: 0, naverPay: amt, unpaid: 0, realTotal: amt };
+    return { card: amt, cash: 0, transfer: 0, naverPay: 0, unpaid: 0, realTotal: amt };
   }
 
   function formatMethodDetail(v) {
@@ -232,6 +237,7 @@
       if (Number(v.cashAmount || 0) > 0) parts.push(`현금 ${Number(v.cashAmount).toLocaleString()}`);
       if (Number(v.transferAmount || 0) > 0) parts.push(`이체 ${Number(v.transferAmount).toLocaleString()}`);
       if (Number(v.naverPayAmount || 0) > 0) parts.push(`네페 ${Number(v.naverPayAmount).toLocaleString()}`);
+      if (Number(v.unpaidAmount || 0) > 0) parts.push(`미수 ${Number(v.unpaidAmount).toLocaleString()}`);
       if (parts.length) return parts.join(" + ");
     }
     return escapeHtml(m || "카드");
@@ -245,6 +251,7 @@
       cashAmount: Number(v.cashAmount || 0),
       transferAmount: Number(v.transferAmount || 0),
       naverPayAmount: Number(v.naverPayAmount || 0),
+      unpaidAmount: Number(v.unpaidAmount || 0),
       deductAmount: Number(v.deductAmount || 0),
       packageId: v.packageId || null,
       packageUsedDelta: Number(v.packageUsedDelta || 0),
@@ -2786,7 +2793,7 @@
     let allReal = 0;
     let periodDeductAmt = 0;
     let periodDeductCnt = 0;
-    const byMethod = { "카드": 0, "현금": 0, "계좌이체": 0, "네이버페이": 0 };
+    const byMethod = { "카드": 0, "현금": 0, "계좌이체": 0, "네이버페이": 0, "미수금": 0 };
     const byStaff = {}; // { staff: { cnt, amt } }
     const rows = [];
 
@@ -2809,6 +2816,7 @@
           byMethod["현금"] += bd.cash;
           byMethod["계좌이체"] += bd.transfer;
           byMethod["네이버페이"] += bd.naverPay;
+          byMethod["미수금"] += bd.unpaid;
 
           const isDeduct = m === "회원권 차감" || m === "선불액 차감" || m === "포인트 차감";
           const deductAmt = Number(v.deductAmount || 0) > 0 ? Number(v.deductAmount) : (isDeduct ? Number(v.amount || 0) : 0);
@@ -2873,7 +2881,7 @@
         <td><span class="sales-cust-link" onclick="jumpToCustomer(${r.cid})">${escapeHtml(r.custName)}</span></td>
         <td>${escapeHtml(r.name)}</td>
         <td>${r.methodDisplay}</td>
-        <td style="font-weight:700; color:${r.realTotal > 0 ? "var(--taupe-dark)" : "var(--muted)"};">${r.realTotal > 0 ? r.realTotal.toLocaleString() + "원" : (r.deductAmt > 0 ? `차감 ${r.deductAmt.toLocaleString()}원` : "0원")}</td>
+        <td style="font-weight:700; color:${r.realTotal !== 0 ? "var(--taupe-dark)" : "var(--muted)"};">${r.realTotal !== 0 ? r.realTotal.toLocaleString() + "원" : (r.deductAmt > 0 ? `차감 ${r.deductAmt.toLocaleString()}원` : "0원")}</td>
         <td>${escapeHtml(r.staff)}</td>
       </tr>
     `).join("");
