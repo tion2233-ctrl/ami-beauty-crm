@@ -404,3 +404,36 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
+
+/* ================= v3.1: 예약 팝업 고객 검색 자동완성 ================= */
+.bk-suggest-list {
+  max-height: 190px;
+  overflow-y: auto;
+  border: 1px solid #cfc6bc;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.12);
+  margin-top: 4px;
+}
+.bk-suggest-list.hidden, .bk-cust-info.hidden { display: none; }
+.bk-suggest-item {
+  padding: 8px 10px;
+  border-bottom: 1px solid #f1ede7;
+  cursor: pointer;
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.bk-suggest-item:last-child { border-bottom: none; }
+.bk-suggest-item:hover { background: #f3ede5; }
+.bk-cust-info {
+  margin-top: 6px;
+  padding: 8px 10px;
+  background: #faf8f5;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}

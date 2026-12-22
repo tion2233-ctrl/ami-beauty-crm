@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.0" />
+  <link rel="stylesheet" href="app.css?v=3.1" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -34,7 +34,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.0</span>
+            <span>CLOUD EDITION v3.1</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -240,7 +240,12 @@
   <div id="bookingModal" class="modal-bg" onclick="if(event.target===this) closeBookingModal()">
     <div class="modal-panel">
       <h3 id="bkModalTitle" style="margin-bottom:14px;">새 iCloud 「직장」 예약 등록</h3>
-      <div class="field"><label>고객명 · 예약 제목 *</label><input type="text" id="bkName" placeholder="예: 이민지 팔2회차 40만줄" /></div>
+      <div class="field" style="position:relative;">
+        <label>고객명 · 예약 제목 * (기존 고객 이름·번호 검색 가능)</label>
+        <input type="text" id="bkName" autocomplete="off" placeholder="예: 방영경 또는 7972 검색 / 자유 입력" oninput="onBookingCustSearch(this.value)" />
+        <div id="bkCustSuggest" class="bk-suggest-list hidden"></div>
+        <div id="bkSelectedCustInfo" class="bk-cust-info hidden"></div>
+      </div>
       <div class="field"><label>시술/메모 (선택)</label><input type="text" id="bkTitle" placeholder="예: 담당 원장 / 특이사항" /></div>
       <div class="grid-3">
         <div class="field"><label>날짜</label><input type="date" id="bkDate" /></div>
@@ -301,7 +306,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.0"></script>
-  <script src="app.js?v=3.0"></script>
+  <script src="menu-data.js?v=3.1"></script>
+  <script src="app.js?v=3.1"></script>
 </body>
 </html>

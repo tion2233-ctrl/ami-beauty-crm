@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.0 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.1 핵심 로직
 (function () {
-  const APP_VERSION = "3.0";
+  const APP_VERSION = "3.1";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -812,7 +812,7 @@
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             ${smsHref ? `<a class="btn btn-sm" style="text-decoration:none;" href="${smsHref}">💬 문자 보내기</a>` : ""}
-            <button type="button" class="btn btn-sm btn-kakao" onclick="shareTomorrowKakao(${idx})">💛 카톡 보내기</button>
+            <button type="button" class="btn btn-sm btn-kakao" onclick="shareTomorrowKakao(${idx}, this)">💛 카톡 보내기</button>
             <button type="button" class="btn btn-sm btn-outline" onclick="copyTextMsg(${idx})">📋 문구 복사</button>
           </div>
         </div>`;
@@ -848,10 +848,11 @@
     document.getElementById("tomorrowSmsModal").classList.remove("open");
   };
 
-  window.shareTomorrowKakao = async function (idx) {
+  window.shareTomorrowKakao = async function (idx, btnEl) {
     const msg = tomorrowSmsMessages[idx] || "";
     if (!msg) return;
-    if (navigator.share) {
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+    if (isMobile && navigator.share) {
       try {
         await navigator.share({ text: msg });
         return;
@@ -861,7 +862,11 @@
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(msg);
-      alert("PC 화면에서는 공유창 대신 문구가 복사되었습니다!\n카톡방에 바로 붙여넣기(Ctrl+V) 하세요.\n\n" + msg);
+      if (btnEl) {
+        const orig = btnEl.textContent;
+        btnEl.textContent = "✓ 복사됨! (Ctrl+V)";
+        setTimeout(() => { btnEl.textContent = orig; }, 2000);
+      }
     } else {
       alert(msg);
     }
@@ -991,8 +996,81 @@
     }
   }
 
+  function resetBookingSuggestUI() {
+    const sug = document.getElementById("bkCustSuggest");
+    const info = document.getElementById("bkSelectedCustInfo");
+    if (sug) { sug.innerHTML = ""; sug.classList.add("hidden"); }
+    if (info) { info.innerHTML = ""; info.classList.add("hidden"); }
+  }
+
+  window.onBookingCustSearch = function (rawQ) {
+    const sug = document.getElementById("bkCustSuggest");
+    const info = document.getElementById("bkSelectedCustInfo");
+    if (info) info.classList.add("hidden");
+    if (!sug) return;
+    const q = String(rawQ || "").trim().toLowerCase();
+    const digits = q.replace(/[^0-9]/g, "");
+    if (!q) {
+      sug.innerHTML = "";
+      sug.classList.add("hidden");
+      return;
+    }
+    const matches = (state.customers || []).filter((c) => {
+      const cname = String(c.name || "").toLowerCase();
+      const cphone = String(c.phone || "").replace(/[^0-9]/g, "");
+      return cname.includes(q) || (digits.length >= 2 && cphone.includes(digits));
+    }).slice(0, 8);
+
+    if (!matches.length) {
+      sug.innerHTML = '<div class="bk-suggest-item" style="color:var(--muted); cursor:default;">일치하는 기존 고객 없음 (입력한 제목 그대로 신규 예약 저장 가능)</div>';
+      sug.classList.remove("hidden");
+      return;
+    }
+
+    sug.innerHTML = matches.map((c) => {
+      const rem = (c.packages || []).reduce((acc, p) => acc + Math.max(0, Number(p.total || 0) - Number(p.used || 0)), 0);
+      const prep = Number(c.prepaid || 0);
+      return `
+        <div class="bk-suggest-item" onclick="selectBookingCustomer(${c.id})">
+          <span><b>${escapeHtml(c.name)}</b> <span style="color:var(--muted);">(${escapeHtml(c.phone || "번호없음")})</span></span>
+          <span style="color:var(--taupe-dark); font-weight:700;">잔여 ${rem}회 · 선불 ${prep.toLocaleString()}원</span>
+        </div>`;
+    }).join("");
+    sug.classList.remove("hidden");
+  };
+
+  window.selectBookingCustomer = function (cid) {
+    const c = (state.customers || []).find((x) => x.id === cid);
+    if (!c) return;
+    document.getElementById("bkName").value = c.name || "";
+    const sug = document.getElementById("bkCustSuggest");
+    if (sug) { sug.innerHTML = ""; sug.classList.add("hidden"); }
+
+    const staffSel = document.getElementById("bkStaff");
+    if (staffSel && c.staff) {
+      const hasOpt = Array.from(staffSel.options).some((o) => o.value === c.staff);
+      if (hasOpt) staffSel.value = c.staff;
+    }
+
+    const info = document.getElementById("bkSelectedCustInfo");
+    if (info) {
+      const remPkgs = (c.packages || []).filter((p) => Number(p.used || 0) < Number(p.total || 0));
+      const pkgBtns = remPkgs.map((p) => {
+        const nextNum = Number(p.used || 0) + 1;
+        const txt = `${p.name} (${nextNum}/${p.total}회차)`;
+        return `<button type="button" class="btn btn-sm btn-outline" style="margin-top:4px; margin-right:4px;" onclick="document.getElementById('bkTitle').value='${escapeHtml(txt)}'">+ ${escapeHtml(txt)}</button>`;
+      }).join("");
+      info.innerHTML = `
+        <div><b>✓ ${escapeHtml(c.name)}</b> (${escapeHtml(c.phone || "번호없음")}) · 선불 <b>${Number(c.prepaid || 0).toLocaleString()}원</b></div>
+        ${pkgBtns ? `<div style="margin-top:4px;"><span style="color:var(--muted);">보유 회원권 (누르면 시술칸 자동 입력):</span><br />${pkgBtns}</div>` : `<div style="color:var(--muted);">보유 중인 잔여 회원권 없음</div>`}
+      `;
+      info.classList.remove("hidden");
+    }
+  };
+
   window.openBookingModal = function (dateStr, hourNum) {
     ensureBookingHourOptions();
+    resetBookingSuggestUI();
     editingBookingUid = null;
     editingBookingHref = "";
     document.getElementById("bkModalTitle").textContent = "새 iCloud 「직장」 예약 등록";
@@ -1011,6 +1089,7 @@
     if (!ev) return;
     closeEventModal();
     ensureBookingHourOptions();
+    resetBookingSuggestUI();
     editingBookingUid = ev.id;
     editingBookingHref = ev.href || "";
     document.getElementById("bkModalTitle").textContent = "✏️ iCloud 「직장」 일정 수정";
