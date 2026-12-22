@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.1 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.2 핵심 로직
 (function () {
-  const APP_VERSION = "3.1";
+  const APP_VERSION = "3.2";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -32,6 +32,7 @@
   // 예약 추가/수정 겸용 상태
   let editingBookingUid = null;
   let editingBookingHref = "";
+  let selectedBookingCustId = null;
 
   // 메뉴판 불러오기 상태
   let menuPickerOpen = false;
@@ -885,10 +886,14 @@
   window.openICloudEventModal = function (evId) {
     const ev = icloudEvents.find((e) => e.id === evId);
     if (!ev) return;
+    const cidMatch = String(ev.desc || "").match(/\[CID:(\d+)\]/);
+    const exactCust = cidMatch ? state.customers.find((c) => String(c.id) === cidMatch[1]) : null;
     const guessed = guessNameFromTitle(ev.title);
-    const matches = state.customers.filter(
-      (c) => guessed && (c.name === guessed || c.name.startsWith(guessed) || ev.title.includes(c.name))
-    );
+    const matches = exactCust
+      ? [exactCust]
+      : state.customers.filter(
+          (c) => guessed && (c.name === guessed || c.name.startsWith(guessed) || ev.title.includes(c.name))
+        );
 
     let actionArea = "";
     if (matches.length === 0) {
@@ -901,19 +906,20 @@
         .slice(0, 6)
         .map((m) => {
           const rem = (m.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
-          return `<button class="btn btn-sm" style="width:100%; text-align:left; margin-top:6px;" onclick="jumpToCustomer(${m.id})">👤 ${escapeHtml(m.name)} (${escapeHtml(m.phone || "연락처 없음")} · 선불 ${Number(m.prepaid || 0).toLocaleString()}원 · 잔여 ${rem}회)</button>`;
+          return `<button class="btn btn-sm" style="width:100%; text-align:left; margin-top:6px;" onclick="jumpToCustomer(${m.id})">👤 ${escapeHtml(m.name)} (${escapeHtml(m.phone || "연락처 없음")} · 최근방문: ${escapeHtml(m.last_visit_date || "-")} · 선불 ${Number(m.prepaid || 0).toLocaleString()}원 · 잔여 ${rem}회)</button>`;
         })
         .join("");
       actionArea = `<div style="width:100%; margin-top:8px; padding-top:8px; border-top:1px solid var(--line);"><b style="font-size:12px; color:#b52b4f;">동명이인 ${matches.length}명 — 열 차트를 선택하세요:</b>${candBtns}</div>`;
     }
 
+    const cleanDesc = String(ev.desc || "").replace(/\s*\[CID:\d+\]/g, "").trim();
     document.getElementById("eventDetailBody").innerHTML = `
       <h3 style="margin-bottom:8px;">📅 ${escapeHtml(ev.title)}</h3>
       <p style="font-size:13px; color:var(--muted); margin-bottom:12px;">
         일시: <b>${ev.date}</b> ${ev.allDay ? "하루 종일" : `${ev.startTime} ~ ${ev.endTime}`}<br />
         출처: iCloud 「직장」 캘린더
       </p>
-      ${ev.desc ? `<div style="background:#faf8f5; border:1px solid var(--line); padding:10px; border-radius:8px; font-size:13px; margin-bottom:14px;">${escapeHtml(ev.desc)}</div>` : ""}
+      ${cleanDesc ? `<div style="background:#faf8f5; border:1px solid var(--line); padding:10px; border-radius:8px; font-size:13px; margin-bottom:14px;">${escapeHtml(cleanDesc)}</div>` : ""}
       <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:space-between; align-items:center;">
         <div style="display:flex; gap:6px;">
           <button class="btn btn-sm btn-outline" onclick="openEditICloudEvent('${escapeHtml(ev.id)}')">✏️ 일정 수정</button>
@@ -997,6 +1003,7 @@
   }
 
   function resetBookingSuggestUI() {
+    selectedBookingCustId = null;
     const sug = document.getElementById("bkCustSuggest");
     const info = document.getElementById("bkSelectedCustInfo");
     if (sug) { sug.innerHTML = ""; sug.classList.add("hidden"); }
@@ -1042,6 +1049,7 @@
   window.selectBookingCustomer = function (cid) {
     const c = (state.customers || []).find((x) => x.id === cid);
     if (!c) return;
+    selectedBookingCustId = c.id;
     document.getElementById("bkName").value = c.name || "";
     const sug = document.getElementById("bkCustSuggest");
     if (sug) { sug.innerHTML = ""; sug.classList.add("hidden"); }
@@ -1092,10 +1100,12 @@
     resetBookingSuggestUI();
     editingBookingUid = ev.id;
     editingBookingHref = ev.href || "";
+    const cidM = String(ev.desc || "").match(/\[CID:(\d+)\]/);
+    if (cidM) selectedBookingCustId = Number(cidM[1]);
     document.getElementById("bkModalTitle").textContent = "✏️ iCloud 「직장」 일정 수정";
     document.getElementById("bkSaveBtn").textContent = "수정 내용 iCloud에 저장";
     document.getElementById("bkName").value = ev.title || "";
-    document.getElementById("bkTitle").value = (ev.desc || "").replace(/^담당:\s*/, "");
+    document.getElementById("bkTitle").value = String(ev.desc || "").replace(/\s*\[CID:\d+\]/g, "").replace(/^담당:\s*/, "");
     document.getElementById("bkDate").value = ev.date || todayISO(0);
     document.getElementById("bkHour").value = Math.min(21, Math.max(9, Number(ev.hour || 11)));
     document.getElementById("bkMin").value = Number(ev.minute || 0) >= 30 ? "30" : "00";
@@ -1112,6 +1122,7 @@
     const c = state.customers.find((x) => x.id === cid);
     openBookingModal(todayISO(14), 11);
     if (c) {
+      selectedBookingCustId = c.id;
       document.getElementById("bkName").value = c.name || "";
       document.getElementById("bkTitle").value = "재방문 관리";
     }
@@ -1132,7 +1143,8 @@
 
     const startTime = `${String(hour).padStart(2, "0")}:${min}`;
     const fullTitle = editingBookingUid ? name : `${name} ${titleExtra || "맞춤 상담"}`.trim();
-    const descVal = titleExtra ? `담당: ${staff} / ${titleExtra}` : `담당: ${staff}`;
+    const cidTag = selectedBookingCustId ? ` [CID:${selectedBookingCustId}]` : "";
+    const descVal = (titleExtra ? `담당: ${staff} / ${titleExtra}` : `담당: ${staff}`) + cidTag;
     const btn = document.getElementById("bkSaveBtn");
     if (btn) { btn.disabled = true; btn.textContent = "iCloud 저장 중..."; }
 
