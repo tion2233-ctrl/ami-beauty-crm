@@ -245,6 +245,7 @@
       cashAmount: Number(v.cashAmount || 0),
       transferAmount: Number(v.transferAmount || 0),
       naverPayAmount: Number(v.naverPayAmount || 0),
+      deductAmount: Number(v.deductAmount || 0),
       packageId: v.packageId || null,
       packageUsedDelta: Number(v.packageUsedDelta || 0),
       isPrepaidCharge: Boolean(v.isPrepaidCharge)
@@ -2810,8 +2811,8 @@
           byMethod["네이버페이"] += bd.naverPay;
 
           const isDeduct = m === "회원권 차감" || m === "선불액 차감" || m === "포인트 차감";
-          const deductAmt = isDeduct ? Number(v.amount || 0) : 0;
-          if (isDeduct) {
+          const deductAmt = Number(v.deductAmount || 0) > 0 ? Number(v.deductAmount) : (isDeduct ? Number(v.amount || 0) : 0);
+          if (deductAmt > 0 || isDeduct) {
             periodDeductCnt += 1;
             periodDeductAmt += deductAmt;
           }
