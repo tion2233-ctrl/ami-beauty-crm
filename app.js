@@ -1,5 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v2.7 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v2.8 핵심 로직
 (function () {
+  const APP_VERSION = "2.8";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -10,6 +11,9 @@
   let icloudMeta = { updatedAt: "", count: 0, error: "" };
   let weekOffset = 0;
   let selectedCustId = null;
+  let lastCloudLoadAt = 0;
+  let memoAutoTimer = null;
+  let versionTimerStarted = false;
 
   // 고객 목록 필터 · 페이징 상태 (1,153명+ 대응)
   let custFilter = "all"; // all | member | vip | recent
@@ -369,6 +373,7 @@
           console.warn("로컬 보조 캐시 생략(용량 초과):", err.name || err);
         }
         renderAll();
+        lastCloudLoadAt = Date.now();
         setCloudBadge(`☁️ 클라우드 실시간 저장됨 (고객 ${state.customers.length}명)`);
         if (showToast) alert(`클라우드 최신 고객 차트(${state.customers.length}명)와 사진을 불러왔습니다.`);
       } else {
@@ -391,6 +396,43 @@
     return true;
   }
 
+  // ================= 새 버전 자동 알림 & 탭 복귀 자동 동기화 (v2.8) =================
+  window.showUpdateBanner = function (newVer) {
+    const banner = document.getElementById("updateBanner");
+    const txt = document.getElementById("updateBannerText");
+    if (txt) txt.textContent = `🔄 새 버전(v${newVer || "최신"})이 나왔습니다! 눌러서 바로 적용하세요.`;
+    if (banner) banner.classList.remove("hidden");
+  };
+
+  window.applyAppUpdate = function () {
+    const nextUrl = `${location.pathname}?v=${encodeURIComponent(APP_VERSION)}&t=${Date.now()}`;
+    location.replace(nextUrl);
+  };
+
+  async function checkAppVersion() {
+    try {
+      const res = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const doc = await res.json();
+      if (doc && doc.version && doc.version !== APP_VERSION) {
+        window.showUpdateBanner(doc.version);
+      }
+    } catch (e) { /* 버전 확인 실패 무시 */ }
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState !== "visible") return;
+    checkAppVersion();
+    const shell = document.getElementById("appShell");
+    if (!shell || shell.classList.contains("hidden") || guestMode) return;
+    const modalOpen = Boolean(document.querySelector(".modal-bg.open"));
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    if (!modalOpen && !isTyping && Date.now() - lastCloudLoadAt > 60000) {
+      window.loadCloudState(false);
+    }
+  });
+
   // ================= 로그인 (30일 자동 로그인 유지) =================
   function enterApp() {
     guestMode = false;
@@ -401,6 +443,11 @@
     renderAll();
     syncICloudEvents(false);
     loadCloudState(false);
+    checkAppVersion();
+    if (!versionTimerStarted) {
+      versionTimerStarted = true;
+      setInterval(checkAppVersion, 180000);
+    }
   }
 
   window.tryLogin = function () {
@@ -1395,13 +1442,16 @@
 
       ${diagImgs || c.signature ? `<div style="margin-bottom:16px;"><b style="font-size:13px;">표시 도안 &amp; 전자 서명</b><div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:8px;">${diagImgs}${c.signature ? `<img src="${c.signature}" alt="서명" style="height:80px; border:1px solid var(--line); border-radius:8px; background:#fff;" />` : ""}</div></div>` : ""}
 
-      <!-- 원장님 큰 메모칸 -->
+      <!-- 원장님 큰 메모칸 (1초 자동 저장) -->
       <div style="margin-bottom:18px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px; flex-wrap:wrap;">
           <b style="font-size:13px;">원장님 상단 메모</b>
-          <button type="button" class="btn btn-sm" onclick="saveCustMemo(${c.id})">메모 저장</button>
+          <div>
+            <span id="memoSaveStatus" class="memo-status-txt"></span>
+            <button type="button" class="btn btn-sm" onclick="saveCustMemo(${c.id})">메모 저장</button>
+          </div>
         </div>
-        <textarea id="memoField" class="big-memo" rows="4" placeholder="특이사항·줄수·반응·주의점을 넓게 기록하세요">${escapeHtml(c.memo || "")}</textarea>
+        <textarea id="memoField" class="big-memo" rows="4" oninput="scheduleMemoAutoSave(${c.id})" placeholder="특이사항·줄수·반응·주의점을 넓게 기록하세요 (적으시면 1초 뒤 자동 저장)">${escapeHtml(c.memo || "")}</textarea>
       </div>
 
       <!-- 선불액 관리 -->
@@ -1640,11 +1690,30 @@
     if (recTotalSes) recTotalSes.value = cnt;
   }
 
+  window.scheduleMemoAutoSave = function (cid) {
+    const statusEl = document.getElementById("memoSaveStatus");
+    if (statusEl) statusEl.textContent = "입력 중...";
+    clearTimeout(memoAutoTimer);
+    memoAutoTimer = setTimeout(() => {
+      const c = state.customers.find((x) => x.id === cid);
+      const field = document.getElementById("memoField");
+      if (!c || !field) return;
+      c.memo = field.value;
+      saveState();
+      const nowTxt = new Date().toTimeString().slice(0, 8);
+      const stEl = document.getElementById("memoSaveStatus");
+      if (stEl) stEl.textContent = `✓ 자동 저장됨 (${nowTxt})`;
+    }, 1000);
+  };
+
   window.saveCustMemo = function (cid) {
+    clearTimeout(memoAutoTimer);
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
     c.memo = document.getElementById("memoField").value;
     saveState();
+    const stEl = document.getElementById("memoSaveStatus");
+    if (stEl) stEl.textContent = `✓ 저장됨 (${new Date().toTimeString().slice(0, 8)})`;
     alert("메모가 저장되었습니다.");
   };
 

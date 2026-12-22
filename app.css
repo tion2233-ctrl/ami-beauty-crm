@@ -355,3 +355,13 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   background: #fdf6ec; border: 1px solid #ebd7b7; color: #7a5422;
   padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; margin-bottom: 10px;
 }
+
+/* ================= UPDATE BANNER (v2.8) ================= */
+.update-banner {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 999;
+  background: #2f2825; color: #fff; padding: 10px 16px;
+  display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.25); font-size: 13px; font-weight: 700;
+}
+.update-banner.hidden { display: none; }
+.memo-status-txt { font-size: 11px; color: #1d6b38; font-weight: 700; margin-right: 8px; }
