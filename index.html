@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=2.8" />
+  <link rel="stylesheet" href="app.css?v=2.9" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -34,7 +34,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v2.8</span>
+            <span>CLOUD EDITION v2.9</span>
           </div>
         </div>
         <nav class="side-nav">
@@ -68,7 +68,10 @@
             <button class="btn" onclick="openBookingModal()">+ iCloud 예약 추가</button>
           </div>
         </div>
-        <div id="weekRangeLabel" style="font-size:14px; font-weight:700; color:var(--taupe-dark); margin-bottom:10px;"></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <div id="weekRangeLabel" style="font-size:14px; font-weight:700; color:var(--taupe-dark);"></div>
+          <div id="weekSalesBar" class="cal-sales-bar"></div>
+        </div>
         <div class="cal-wrap">
           <table class="cal-table" id="calTable"></table>
         </div>
@@ -358,7 +361,7 @@
     </div>
   </div>
 
-  <script src="menu-data.js?v=2.8"></script>
-  <script src="app.js?v=2.8"></script>
+  <script src="menu-data.js?v=2.9"></script>
+  <script src="app.js?v=2.9"></script>
 </body>
 </html>

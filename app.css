@@ -365,3 +365,39 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
 }
 .update-banner.hidden { display: none; }
 .memo-status-txt { font-size: 11px; color: #1d6b38; font-weight: 700; margin-right: 8px; }
+
+/* ================= v2.9: 캘린더 매출 · 쉼표 금액 · 환불 배지 ================= */
+.cal-sales-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.cal-sales-pill {
+  background: #fdf6ec; border: 1px solid #ebd7b7; color: #7a5422;
+  padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+}
+.cal-sales-pill.today-pill {
+  background: #edf7f1; border-color: #b7dfc6; color: #1d6b38;
+}
+.cal-day-sales {
+  margin-top: 4px; font-size: 11px; font-weight: 700; color: #7a5422;
+  background: #fdf6ec; border-radius: 6px; padding: 2px 6px;
+  display: inline-block; cursor: pointer;
+}
+.cal-day-sales:hover { background: #f7e8d0; text-decoration: underline; }
+.cal-day-sales.zero { color: var(--muted); background: transparent; cursor: default; font-weight: 400; }
+.cal-day-sales.zero:hover { background: transparent; text-decoration: none; }
+.cal-evt-paid {
+  display: inline-block; margin-top: 3px; font-size: 10px; font-weight: 700;
+  padding: 1px 6px; border-radius: 999px;
+  background: #e3f3e8; color: #1d6b38; border: 1px solid #b7dfc6;
+}
+.cal-evt-paid.pkg {
+  background: #f3ede5; color: var(--taupe-dark); border-color: #dcd1c4;
+}
+.badge-refund {
+  background: #fde8e8; color: #b52b4f; border: 1px solid #f5c2cc;
+}
+.amt-input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
