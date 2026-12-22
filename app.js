@@ -206,7 +206,7 @@
   function calcRealBreakdown(v) {
     const m = cleanMethodName(v.method);
     const amt = Number(v.amount || 0);
-    if (m === "회원권 차감" || m === "선불액 차감" || m === "포인트 차감") {
+    if (m === "회원권 차감" || m === "선불액 차감" || m === "포인트 차감" || m === "전액할인" || m === "미수금") {
       return { card: 0, cash: 0, transfer: 0, naverPay: 0, realTotal: 0 };
     }
     if (m === "카드+현금" || m === "복합결제") {
