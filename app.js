@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.5 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.8 핵심 로직
 (function () {
-  const APP_VERSION = "3.7";
+  const APP_VERSION = "3.8";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -651,16 +651,44 @@
         if (needWeek) {
           weekReal += bd.realTotal;
           dailySales[dt] = (dailySales[dt] || 0) + bd.realTotal;
+          if (!dailyCustPay[dt]) dailyCustPay[dt] = { byId: {}, byName: {} };
+          if (!dailyCustPay[dt].byId[c.id]) dailyCustPay[dt].byId[c.id] = { realTotal: 0, hasPkg: false };
+          dailyCustPay[dt].byId[c.id].realTotal += bd.realTotal;
+          if (cleanMethodName(v.method) === "회원권 차감") dailyCustPay[dt].byId[c.id].hasPkg = true;
           if (cname) {
-            if (!dailyCustPay[dt]) dailyCustPay[dt] = {};
-            if (!dailyCustPay[dt][cname]) dailyCustPay[dt][cname] = { realTotal: 0, hasPkg: false };
-            dailyCustPay[dt][cname].realTotal += bd.realTotal;
-            if (cleanMethodName(v.method) === "회원권 차감") dailyCustPay[dt][cname].hasPkg = true;
+            if (!dailyCustPay[dt].byName[cname]) dailyCustPay[dt].byName[cname] = { realTotal: 0, hasPkg: false };
+            dailyCustPay[dt].byName[cname].realTotal += bd.realTotal;
+            if (cleanMethodName(v.method) === "회원권 차감") dailyCustPay[dt].byName[cname].hasPkg = true;
           }
         }
       });
     });
     return { dailySales, dailyCustPay, weekReal, todayReal };
+  }
+
+  function matchCustomerForEvent(ev) {
+    const cidMatch = String(ev.desc || "").match(/\[CID:(\d+)\]/);
+    if (cidMatch) {
+      const byCid = (state.customers || []).find((c) => String(c.id) === cidMatch[1]);
+      if (byCid) return byCid;
+    }
+    const gName = guessNameFromTitle(ev.title);
+    if (!gName || gName.length < 2) return null;
+    return (
+      (state.customers || []).find((c) => c.name === gName) ||
+      (state.customers || []).find((c) => c.name && c.name.startsWith(gName)) ||
+      null
+    );
+  }
+
+  function isPersonalCalendarEvent(ev, cust) {
+    if (cust) return false;
+    const title = String(ev.title || "").trim();
+    if (String(ev.id || "").startsWith("ami-naver-") || title.includes("[네이버예약]")) return false;
+    if (/^(휴무|치과|병원|네일|미용실|개인|회의|세미나|교육|점심|저녁|약속)/.test(title)) return true;
+    if (/(휴무|치과|병원|네일보수)$/.test(title)) return true;
+    const gName = guessNameFromTitle(title);
+    return gName.length < 2;
   }
 
   function renderCalendar() {
@@ -702,12 +730,19 @@
       days.forEach((d) => {
         const items = allDayEvts.filter((e) => e.date === d.iso);
         const cellHtml = items
-          .map((e) => `<div class="cal-evt" onclick="openICloudEventModal('${escapeHtml(e.id)}')"><b>${escapeHtml(e.title)}</b><span>하루 종일</span></div>`)
+          .map((e) => {
+            const cust = matchCustomerForEvent(e);
+            const cls = isPersonalCalendarEvent(e, cust) ? "cal-evt personal" : "cal-evt";
+            return `<div class="${cls}" onclick="openICloudEventModal('${escapeHtml(e.id)}')"><b>${escapeHtml(e.title)}</b><span>하루 종일</span></div>`;
+          })
           .join("");
         html += `<td>${cellHtml}</td>`;
       });
       html += `</tr>`;
     }
+
+    const nowDt = new Date();
+    const nowHM = `${String(nowDt.getHours()).padStart(2, "0")}:${String(nowDt.getMinutes()).padStart(2, "0")}`;
 
     for (let h = 9; h <= 21; h++) {
       const hLabel = h < 12 ? `오전 ${h}시` : h === 12 ? "정오" : `오후 ${h - 12}시`;
@@ -715,24 +750,73 @@
       days.forEach((d) => {
         const icList = icloudEvents.filter((e) => !e.allDay && e.date === d.iso && Number(e.hour) === h);
         const locList = (state.bookings || []).filter((b) => b.date === d.iso && Number(b.hour) === h);
-        const custMap = dailyCustPay[d.iso] || {};
+        const custMap = dailyCustPay[d.iso] || { byId: {}, byName: {} };
 
         const icHtml = icList
           .map((e) => {
-            let payBadge = "";
-            if (!hideCalendarSales) {
-              const gName = guessNameFromTitle(e.title);
-              const payInfo = custMap[gName];
-              if (payInfo) {
-                if (payInfo.realTotal > 0) payBadge = `<div><span class="cal-evt-paid">✓ ${formatMoney(payInfo.realTotal)}원</span></div>`;
-                else if (payInfo.hasPkg) payBadge = `<div><span class="cal-evt-paid pkg">✓ 회원권</span></div>`;
+            const isNaver = String(e.id || "").startsWith("ami-naver-") || String(e.title || "").includes("[네이버예약]");
+            const cust = matchCustomerForEvent(e);
+            const isPersonal = isPersonalCalendarEvent(e, cust);
+            const gName = guessNameFromTitle(e.title);
+            const payInfo = (cust && custMap.byId[cust.id]) || custMap.byName[gName];
+            const isPaid = Boolean(payInfo && (payInfo.realTotal > 0 || payInfo.hasPkg));
+            const endHM = e.endTime || e.startTime || "23:59";
+            const isPastEnd = e.date < today || (e.date === today && endHM <= nowHM);
+            const isUnpaid = !isPersonal && !isPaid && isPastEnd;
+
+            let evtCls = "cal-evt";
+            if (isPersonal) evtCls += " personal";
+            else if (isPaid) evtCls += " done";
+            else if (isUnpaid) evtCls += " unpaid";
+            else if (isNaver) evtCls += " naver";
+
+            const badges = [];
+            if (isNaver) badges.push(`<span class="cal-b cal-b-naver">N 네이버</span>`);
+            if (isPaid) {
+              if (!hideCalendarSales && payInfo.realTotal > 0) {
+                badges.push(`<span class="cal-b cal-b-paid">✓ ${formatMoney(payInfo.realTotal)}원</span>`);
+              } else if (payInfo.hasPkg) {
+                badges.push(`<span class="cal-b cal-b-paid">✓ 회원권</span>`);
+              } else {
+                badges.push(`<span class="cal-b cal-b-paid">✓ 결제완료</span>`);
+              }
+            } else if (isUnpaid) {
+              badges.push(`<span class="cal-b cal-b-unpaid">⚠ 미결제</span>`);
+            }
+
+            if (!isPersonal && cust) {
+              const activePkgs = (cust.packages || []).filter((p) => (Number(p.total) || 0) - (Number(p.used) || 0) > 0);
+              if (activePkgs.length) {
+                const p = activePkgs[0];
+                const used = Number(p.used) || 0;
+                const total = Number(p.total) || 0;
+                const rem = Math.max(0, total - used);
+                if (rem === 1) {
+                  badges.push(`<span class="cal-b cal-b-pkg-warn">🎫 잔여 1회·연장안내</span>`);
+                } else {
+                  badges.push(`<span class="cal-b cal-b-pkg">🎫 ${used}/${total}회 (잔여 ${rem}회)</span>`);
+                }
+              }
+              const prep = Number(cust.prepaid || 0);
+              if (prep > 0) {
+                const prepLabel = prep >= 10000
+                  ? (prep % 10000 === 0 ? `${prep / 10000}만` : `${(prep / 10000).toFixed(1)}만`)
+                  : `${formatMoney(prep)}원`;
+                badges.push(`<span class="cal-b cal-b-prepaid">💳 잔여 ${prepLabel}</span>`);
               }
             }
+
+            if (!isPersonal) {
+              const hasConsent = Boolean(cust && (cust.consent_date || cust.sig_data || cust.diagram_data || cust.consent_type));
+              if (!hasConsent) badges.push(`<span class="cal-b cal-b-noconsent">📝 미작성</span>`);
+            }
+
+            const badgeHtml = badges.length ? `<div class="cal-badges">${badges.join("")}</div>` : "";
             return `
-          <div class="cal-evt" onclick="openICloudEventModal('${escapeHtml(e.id)}')">
+          <div class="${evtCls}" onclick="openICloudEventModal('${escapeHtml(e.id)}')">
             <b>${escapeHtml(e.title)}</b>
             <span>${e.startTime}~${e.endTime}</span>
-            ${payBadge}
+            ${badgeHtml}
           </div>`;
           })
           .join("");
@@ -754,10 +838,11 @@
   }
 
   function guessNameFromTitle(title) {
-    const cleaned = String(title || "").replace(/^[ㅊ*★☆\s]+/, "").trim();
+    let cleaned = String(title || "").replace(/^\[네이버예약\]\s*/i, "").trim();
+    cleaned = cleaned.replace(/^[ㅊㅋ*★☆\s]+/, "").trim();
     if (!cleaned) return "";
     const firstWord = cleaned.split(/\s+/)[0];
-    return firstWord.replace(/[0-9.]+$/, "").trim() || firstWord;
+    return firstWord.replace(/님$/, "").replace(/[0-9.]+$/, "").trim() || firstWord;
   }
 
   function buildSmsHref(phone, body) {

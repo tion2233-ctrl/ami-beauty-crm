@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.7" />
+  <link rel="stylesheet" href="app.css?v=3.8" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -34,7 +34,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.7</span>
+            <span>CLOUD EDITION v3.8</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -71,6 +71,13 @@
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
           <div id="weekRangeLabel" style="font-size:14px; font-weight:700; color:var(--taupe-dark);"></div>
           <div id="weekSalesBar" class="cal-sales-bar"></div>
+        </div>
+        <div class="cal-legend">
+          <span class="cal-legend-item"><i class="cal-legend-dot" style="background:var(--pink-evt); border:1px solid var(--pink-border);"></i>방문 전</span>
+          <span class="cal-legend-item"><i class="cal-legend-dot" style="background:#e2f3e8; border:1px solid #2f855a;"></i>결제·회원권 완료</span>
+          <span class="cal-legend-item"><i class="cal-legend-dot" style="background:#e8f4fd; border:1px solid #1976d2;"></i>네이버예약</span>
+          <span class="cal-legend-item"><i class="cal-legend-dot" style="background:#fff6ed; border:1px dashed #e67e22;"></i>미결제(시간경과)</span>
+          <span class="cal-legend-item"><i class="cal-legend-dot" style="background:#f0efed; border:1px solid #9e9a94;"></i>개인·휴무</span>
         </div>
         <div class="cal-wrap">
           <table class="cal-table" id="calTable"></table>
@@ -367,7 +374,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.7"></script>
-  <script src="app.js?v=3.7"></script>
+  <script src="menu-data.js?v=3.8"></script>
+  <script src="app.js?v=3.8"></script>
 </body>
 </html>

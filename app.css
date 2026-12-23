@@ -166,8 +166,23 @@ button, input, select, textarea { font-family: inherit; }
   word-break: keep-all;
 }
 .cal-evt.local { background: #ede6dd; border-left-color: var(--taupe); color: var(--taupe-dark); }
-.cal-evt.done { background: #e2f1e6; border-left-color: #2f855a; color: #1c4532; }
+.cal-evt.done { background: #e2f3e8; border-left-color: #2f855a; color: #1c4532; }
+.cal-evt.naver { background: #e8f4fd; border-left-color: #1976d2; color: #103a65; }
+.cal-evt.personal { background: #f0efed; border-left-color: #9e9a94; color: #666666; }
+.cal-evt.unpaid { background: #fff6ed; border: 1px dashed #e67e22; border-left: 3px solid #e67e22; color: #7a3e08; }
 .cal-evt b { display: block; font-size: 12px; }
+.cal-legend { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 11px; color: var(--taupe-dark); margin-bottom: 8px; }
+.cal-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.cal-legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.cal-badges { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.cal-b { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; line-height: 1.3; }
+.cal-b-paid { background: #c6ebd4; color: #165934; }
+.cal-b-naver { background: #cce6fb; color: #0f4c81; }
+.cal-b-pkg { background: #ede7f6; color: #4a2c7a; }
+.cal-b-pkg-warn { background: #ffe0b2; color: #a84300; }
+.cal-b-prepaid { background: #e3f2fd; color: #1565c0; }
+.cal-b-noconsent { background: #fce4ec; color: #a31d47; }
+.cal-b-unpaid { background: #ffe3c7; color: #b84a00; }
 
 /* ================= FACE & FULL BODY TOUCH CANVAS ================= */
 .diagram-tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
