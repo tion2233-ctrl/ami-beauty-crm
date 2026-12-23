@@ -1,6 +1,6 @@
 // 아미뷰티 프로급 클라우드 CRM v3.5 핵심 로직
 (function () {
-  const APP_VERSION = "3.6";
+  const APP_VERSION = "3.6.1";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -3473,7 +3473,8 @@
       }
       const fileName = `amibeauty_${c.name}_비교사진.jpg`;
       const file = new File([blob], fileName, { type: "image/jpeg" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+      if (isMobile && navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           files: [file],
           title: "아미뷰티 전후 비교사진",
@@ -3492,6 +3493,25 @@
     }
   };
 
+  let pendingShareKey = "";
+  let pendingShareFiles = null;
+
+  async function cardToFile(cName, card, idx) {
+    let blob;
+    if (card.url.startsWith("data:")) {
+      const parts = card.url.split(",");
+      const bin = atob(parts[1]);
+      const arr = new Uint8Array(bin.length);
+      for (let j = 0; j < bin.length; j++) arr[j] = bin.charCodeAt(j);
+      blob = new Blob([arr], { type: "image/jpeg" });
+    } else {
+      const resp = await fetch(card.url);
+      blob = await resp.blob();
+    }
+    const safeAngle = String(card.angle || idx + 1).replace(/[^0-9A-Za-z가-힣_-]/g, "");
+    return new File([blob], `amibeauty_${cName}_${idx + 1}_${safeAngle}.jpg`, { type: "image/jpeg" });
+  }
+
   window.shareAllBACards = async function (cid) {
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
@@ -3500,36 +3520,56 @@
       alert("보낼 비교사진이 없습니다.");
       return;
     }
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+    const key = `${cid}_${selectedVisitDate}_${cards.length}`;
     const btn = document.getElementById("shareAllBABtn");
+
+    // 모바일에서 1차 준비 완료 후 2번째 탭이면 지연 없이 즉시 공유창 호출
+    if (isMobile && pendingShareFiles && pendingShareKey === key && navigator.canShare && navigator.canShare({ files: pendingShareFiles })) {
+      const readyFiles = pendingShareFiles;
+      pendingShareFiles = null;
+      pendingShareKey = "";
+      try {
+        await navigator.share({
+          files: readyFiles,
+          title: "아미뷰티 전후 비교사진",
+          text: `${c.name}님 케어 전후 비교사진 (${readyFiles.length}장)입니다 :)`
+        });
+      } catch (err) {
+        if (err && err.name !== "AbortError") alert("전체 공유 중 오류가 발생했습니다: " + (err.message || err));
+      } finally {
+        if (btn) btn.textContent = `💬 전체 한 번에 카톡 보내기 (${cards.length}장)`;
+      }
+      return;
+    }
+
     if (btn) {
       btn.disabled = true;
       btn.textContent = "사진 묶는 중...";
     }
+    let waitingSecondTap = false;
     try {
-      const files = [];
-      for (let i = 0; i < cards.length; i++) {
-        const card = cards[i];
-        let blob;
-        if (card.url.startsWith("data:")) {
-          const parts = card.url.split(",");
-          const bin = atob(parts[1]);
-          const arr = new Uint8Array(bin.length);
-          for (let j = 0; j < bin.length; j++) arr[j] = bin.charCodeAt(j);
-          blob = new Blob([arr], { type: "image/jpeg" });
-        } else {
-          const resp = await fetch(card.url);
-          blob = await resp.blob();
+      const files = await Promise.all(cards.map((card, i) => cardToFile(c.name, card, i)));
+      if (isMobile && navigator.canShare && navigator.canShare({ files })) {
+        try {
+          await navigator.share({
+            files,
+            title: "아미뷰티 전후 비교사진",
+            text: `${c.name}님 케어 전후 비교사진 (${files.length}장)입니다 :)`
+          });
+          return;
+        } catch (shareErr) {
+          if (shareErr && shareErr.name === "AbortError") return;
+          // 사용자 제스처 만료 시 준비된 파일을 보관해 1회 탭으로 즉시 열리도록 전환
+          pendingShareKey = key;
+          pendingShareFiles = files;
+          waitingSecondTap = true;
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = `💬 준비 완료! 한 번 더 눌러 카톡 보내기 (${files.length}장)`;
+          }
+          return;
         }
-        const safeAngle = String(card.angle || i + 1).replace(/[^0-9A-Za-z가-힣_-]/g, "");
-        files.push(new File([blob], `amibeauty_${c.name}_${i + 1}_${safeAngle}.jpg`, { type: "image/jpeg" }));
-      }
-      if (navigator.canShare && navigator.canShare({ files })) {
-        await navigator.share({
-          files,
-          title: "아미뷰티 전후 비교사진",
-          text: `${c.name}님 케어 전후 비교사진 (${files.length}장)입니다 :)`
-        });
-        return;
       }
       for (let i = 0; i < files.length; i++) {
         const url = URL.createObjectURL(files[i]);
@@ -3545,7 +3585,7 @@
       if (err && err.name === "AbortError") return;
       alert("전체 공유 중 오류가 발생했습니다: " + (err.message || err));
     } finally {
-      if (btn) {
+      if (btn && !waitingSecondTap) {
         btn.disabled = false;
         btn.textContent = `💬 전체 한 번에 카톡 보내기 (${cards.length}장)`;
       }
