@@ -1,6 +1,6 @@
 // 아미뷰티 프로급 클라우드 CRM v3.5 핵심 로직
 (function () {
-  const APP_VERSION = "3.5.1";
+  const APP_VERSION = "3.5.2";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -1923,7 +1923,7 @@
 
     const diagImgs = ["face", "body"]
       .filter((k) => c.diagrams && c.diagrams[k])
-      .map((k) => `<img src="${c.diagrams[k]}" alt="${k} 도안" style="width:120px; border:1px solid var(--line); border-radius:8px; background:#fff;" />`)
+      .map((k) => `<img src="${c.diagrams[k]}" alt="${k} 도안" style="width:120px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:zoom-in;" onclick="openPhotoViewer(${c.id}, 'doc', '${k}')" />`)
       .join("");
 
     // 고객 사진첩 (날짜 탭 필터 적용, 클릭 시 확대 모달 / 좌상단 체크로 수동 비교 선택)
@@ -2002,7 +2002,7 @@
 
       ${dateTabsHtml}
 
-      ${diagImgs || c.signature ? `<div style="margin-bottom:16px;"><b style="font-size:13px;">표시 도안 &amp; 전자 서명</b><div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:8px;">${diagImgs}${c.signature ? `<img src="${c.signature}" alt="서명" style="height:80px; border:1px solid var(--line); border-radius:8px; background:#fff;" />` : ""}</div></div>` : ""}
+      ${diagImgs || c.signature ? `<div style="margin-bottom:16px;"><b style="font-size:13px;">표시 도안 &amp; 전자 서명 (누르면 크게 확대)</b><div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:8px;">${diagImgs}${c.signature ? `<img src="${c.signature}" alt="서명" style="height:80px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:zoom-in;" onclick="openPhotoViewer(${c.id}, 'doc', 'sig')" />` : ""}</div></div>` : ""}
 
       <!-- 원장님 큰 메모칸 (1초 자동 저장) -->
       <div style="margin-bottom:18px;">
@@ -3220,9 +3220,16 @@
   window.openPhotoViewer = function (cid, kind, itemId) {
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
-    const list = kind === "photo"
-      ? (c.photos || []).map((p) => ({ kind: "photo", cid, id: p.id, url: p.url, title: `${p.tag}${p.angle ? " · " + p.angle : ""}`, date: p.date, raw: p }))
-      : (c.ba_cards || []).map((b) => ({ kind: "ba", cid, id: b.id, url: b.url, title: `${b.prog}${b.angle ? " (" + b.angle + ")" : ""}`, date: b.date, raw: b }));
+    let list = [];
+    if (kind === "doc") {
+      if (c.diagrams && c.diagrams.face) list.push({ kind: "doc", cid, id: "face", url: c.diagrams.face, title: "페이스 시술 도안·메모", date: c.consent_date || "" });
+      if (c.diagrams && c.diagrams.body) list.push({ kind: "doc", cid, id: "body", url: c.diagrams.body, title: "바디 시술 도안·메모", date: c.consent_date || "" });
+      if (c.signature) list.push({ kind: "doc", cid, id: "sig", url: c.signature, title: "전자 서명", date: c.consent_date || "" });
+    } else if (kind === "photo") {
+      list = (c.photos || []).map((p) => ({ kind: "photo", cid, id: p.id, url: p.url, title: `${p.tag}${p.angle ? " · " + p.angle : ""}`, date: p.date, raw: p }));
+    } else {
+      list = (c.ba_cards || []).map((b) => ({ kind: "ba", cid, id: b.id, url: b.url, title: `${b.prog}${b.angle ? " (" + b.angle + ")" : ""}`, date: b.date, raw: b }));
+    }
     photoViewerList = list;
     const idx = list.findIndex((x) => x.id === itemId);
     photoViewerIdx = idx >= 0 ? idx : 0;
@@ -3234,12 +3241,15 @@
   function renderPhotoViewerModal() {
     const item = photoViewerList[photoViewerIdx];
     if (!item) return;
-    const editBtn = item.kind === "photo"
-      ? `<button type="button" class="btn btn-sm btn-outline" onclick="openEditPhotoModal(${item.cid}, ${item.id})">✏️ 수정</button>
-         <button type="button" class="btn btn-sm btn-danger" onclick="deleteCustPhoto(${item.cid}, ${item.id})">🗑 삭제</button>`
-      : `<button type="button" class="btn btn-sm btn-kakao" onclick="shareBACard(${item.cid}, ${item.id})">💬 카톡 보내기</button>
+    let editBtn = "";
+    if (item.kind === "photo") {
+      editBtn = `<button type="button" class="btn btn-sm btn-outline" onclick="openEditPhotoModal(${item.cid}, ${item.id})">✏️ 수정</button>
+         <button type="button" class="btn btn-sm btn-danger" onclick="deleteCustPhoto(${item.cid}, ${item.id})">🗑 삭제</button>`;
+    } else if (item.kind === "ba") {
+      editBtn = `<button type="button" class="btn btn-sm btn-kakao" onclick="shareBACard(${item.cid}, ${item.id})">💬 카톡 보내기</button>
          <button type="button" class="btn btn-sm btn-outline" onclick="closePhotoViewer(); openEditBACardModal(${item.cid}, ${item.id})">✏️ 수정</button>
          <button type="button" class="btn btn-sm btn-danger" onclick="closePhotoViewer(); deleteBACard(${item.cid}, ${item.id})">🗑 삭제</button>`;
+    }
 
     document.getElementById("photoViewerBody").innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
