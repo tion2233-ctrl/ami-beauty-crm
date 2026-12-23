@@ -459,3 +459,4 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   font-size: 12px;
   line-height: 1.5;
 }
+.hidden { display: none !important; }

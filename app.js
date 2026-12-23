@@ -1,6 +1,6 @@
 // 아미뷰티 프로급 클라우드 CRM v3.5 핵심 로직
 (function () {
-  const APP_VERSION = "3.5";
+  const APP_VERSION = "3.5.1";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
