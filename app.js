@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.2 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.3 핵심 로직
 (function () {
-  const APP_VERSION = "3.2";
+  const APP_VERSION = "3.3";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -307,8 +307,14 @@
       visit_path: c.visit_path || "",
       skin_type: c.skin_type || [],
       skin_concern: c.skin_concern || [],
+      face_note: c.face_note || [],
       body_concern: c.body_concern || [],
+      body_exp: c.body_exp || [],
       body_goal: c.body_goal || [],
+      medical_history: c.medical_history || [],
+      medications: c.medications || [],
+      allergy: c.allergy || [],
+      consent_date: c.consent_date || "",
       photo_consent: Boolean(c.photo_consent),
       memo: c.memo || "",
       prepaid: Number(c.prepaid || 0),
@@ -536,6 +542,11 @@
     document.getElementById("loginScreen").classList.add("hidden");
     document.getElementById("appShell").classList.remove("hidden");
     document.getElementById("guestBackBtn").classList.remove("hidden");
+    const doneBox = document.getElementById("guestConsentDone");
+    const formEl = document.getElementById("consentForm");
+    if (doneBox) doneBox.classList.add("hidden");
+    if (formEl) formEl.classList.remove("hidden");
+    resetConsentForm(false);
     applyRoleUI();
     switchView("consent");
   };
@@ -1215,7 +1226,7 @@
 
   // ================= 페이스 · 바디 2탭 터치 도안 =================
   let currentDiag = "face";
-  let diagMode = "dot";
+  let diagMode = "pen";
   const diagData = { face: null, body: null };
   const diagMarked = { face: false, body: false };
   const diagCanvas = document.getElementById("diagramCanvas");
@@ -1241,11 +1252,12 @@
   };
 
   window.setDiagramMode = function (m) {
-    diagMode = m;
-    document.getElementById("btnModeDot").style.background = m === "dot" ? "#675b56" : "#fff";
-    document.getElementById("btnModeDot").style.color = m === "dot" ? "#fff" : "#493f3b";
-    document.getElementById("btnModePen").style.background = m === "pen" ? "#675b56" : "#fff";
-    document.getElementById("btnModePen").style.color = m === "pen" ? "#fff" : "#493f3b";
+    diagMode = m || "pen";
+    const penBtn = document.getElementById("btnModePen");
+    if (penBtn) {
+      penBtn.style.background = diagMode === "pen" ? "#675b56" : "#fff";
+      penBtn.style.color = diagMode === "pen" ? "#fff" : "#493f3b";
+    }
   };
 
   window.clearCurrentDiagram = function () {
@@ -1414,6 +1426,49 @@
     sigSigned = false;
   };
 
+  window.formatPhoneInput = function (el) {
+    if (!el) return;
+    const d = String(el.value || "").replace(/\D/g, "").slice(0, 11);
+    if (d.length <= 3) el.value = d;
+    else if (d.length <= 7) el.value = `${d.slice(0, 3)}-${d.slice(3)}`;
+    else el.value = `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
+  };
+
+  window.resetConsentForm = function (askConfirm) {
+    if (askConfirm && !confirm("작성 중인 동의서 내용을 모두 지우고 새로 시작할까요?")) return;
+    ["cName", "cPhone", "cBirth", "cJob", "cAddr"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    document.querySelectorAll("#consentForm .chips input").forEach((inp) => {
+      const isDefaultPhoto = inp.name === "photo_consent" && inp.value === "예";
+      inp.checked = isDefaultPhoto;
+      if (inp.parentElement) inp.parentElement.classList.toggle("on", isDefaultPhoto);
+    });
+    diagData.face = null;
+    diagData.body = null;
+    diagMarked.face = false;
+    diagMarked.body = false;
+    currentDiag = "face";
+    document.querySelectorAll(".d-tab").forEach((t) => t.classList.toggle("active", t.getAttribute("data-diag") === "face"));
+    const bgImg = document.getElementById("diagBgImg");
+    if (bgImg) bgImg.src = DIAG_IMG_MAP.face;
+    dCtx.clearRect(0, 0, diagCanvas.width, diagCanvas.height);
+    setDiagramMode("pen");
+    clearSig();
+    const agree = document.getElementById("agreeTerms");
+    if (agree) agree.checked = true;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  window.startNextGuestConsent = function () {
+    const doneBox = document.getElementById("guestConsentDone");
+    const formEl = document.getElementById("consentForm");
+    if (doneBox) doneBox.classList.add("hidden");
+    if (formEl) formEl.classList.remove("hidden");
+    resetConsentForm(false);
+  };
+
   function getChecked(grp) {
     return Array.from(document.querySelectorAll(`input[name="${grp}"]:checked`)).map((i) => i.value);
   }
@@ -1428,39 +1483,72 @@
       alert("전자 서명을 해 주세요.");
       return;
     }
-    diagData[currentDiag] = diagCanvas.toDataURL("image/png");
-    const name = document.getElementById("cName").value.trim();
-    const phone = document.getElementById("cPhone").value.trim();
-    let cust = state.customers.find((c) => c.phone === phone && phone !== "");
-    if (!cust) {
-      cust = normalizeCustomer({ id: Date.now(), name, phone });
-      state.customers.unshift(cust);
+    const subBtn = document.getElementById("consentSubmitBtn");
+    if (subBtn && subBtn.disabled) return;
+    if (subBtn) {
+      subBtn.disabled = true;
+      subBtn.textContent = "저장 중...";
     }
-    cust.name = name;
-    cust.birth = document.getElementById("cBirth").value.trim();
-    cust.job = document.getElementById("cJob").value.trim();
-    cust.address = document.getElementById("cAddr").value.trim();
-    cust.visit_path = getChecked("visit_path").join(", ");
-    cust.skin_type = getChecked("skin_type");
-    cust.skin_concern = getChecked("skin_concern");
-    cust.body_concern = getChecked("body_concern");
-    cust.body_goal = getChecked("body_goal");
-    cust.photo_consent = getChecked("photo_consent")[0] === "예";
+    try {
+      diagData[currentDiag] = diagCanvas.toDataURL("image/png");
+      const name = document.getElementById("cName").value.trim();
+      const phone = document.getElementById("cPhone").value.trim();
+      const normPhone = phone.replace(/\D/g, "");
+      let cust = state.customers.find((c) => {
+        const cp = String(c.phone || "").replace(/\D/g, "");
+        return (normPhone && cp === normPhone) || (phone && c.phone === phone);
+      });
+      if (!cust) {
+        cust = normalizeCustomer({ id: Date.now(), name, phone });
+        state.customers.unshift(cust);
+      }
+      cust.name = name;
+      if (phone) cust.phone = phone;
+      cust.birth = document.getElementById("cBirth").value.trim();
+      cust.job = document.getElementById("cJob").value.trim();
+      cust.address = document.getElementById("cAddr").value.trim();
+      cust.visit_path = getChecked("visit_path").join(", ");
+      cust.skin_type = getChecked("skin_type");
+      cust.skin_concern = getChecked("skin_concern");
+      cust.face_note = getChecked("face_note");
+      cust.body_concern = getChecked("body_concern");
+      cust.body_exp = getChecked("body_exp");
+      cust.body_goal = getChecked("body_goal");
+      cust.medical_history = getChecked("medical_history");
+      cust.medications = getChecked("medications");
+      cust.allergy = getChecked("allergy");
+      cust.photo_consent = getChecked("photo_consent")[0] === "예";
+      cust.consent_date = todayISO(0);
 
-    const composedDiag = {};
-    for (const k of ["face", "body"]) {
-      if (diagMarked[k] && diagData[k]) {
-        const dUrl = await composeDiagramWithBg(DIAG_IMG_MAP[k], diagData[k]);
-        composedDiag[k] = await uploadMediaToCloud(dUrl, "jpg");
+      const composedDiag = {};
+      for (const k of ["face", "body"]) {
+        if (diagMarked[k] && diagData[k]) {
+          const dUrl = await composeDiagramWithBg(DIAG_IMG_MAP[k], diagData[k]);
+          composedDiag[k] = await uploadMediaToCloud(dUrl, "jpg");
+        }
+      }
+      cust.diagrams = { ...(cust.diagrams || {}), ...composedDiag };
+      cust.signature = await uploadMediaToCloud(sigCanvas.toDataURL("image/png"), "png");
+      selectedCustId = cust.id;
+      selectedVisitDate = "ALL";
+      saveState();
+      resetConsentForm(false);
+
+      if (guestMode) {
+        const doneBox = document.getElementById("guestConsentDone");
+        const formEl = document.getElementById("consentForm");
+        if (formEl) formEl.classList.add("hidden");
+        if (doneBox) doneBox.classList.remove("hidden");
+      } else {
+        alert("동의서 저장 및 고객 자동 등록이 완료되었습니다!");
+        switchView("chart");
+      }
+    } finally {
+      if (subBtn) {
+        subBtn.disabled = false;
+        subBtn.textContent = "동의서 제출 및 고객 자동 등록";
       }
     }
-    cust.diagrams = { ...(cust.diagrams || {}), ...composedDiag };
-    cust.signature = await uploadMediaToCloud(sigCanvas.toDataURL("image/png"), "png");
-    selectedCustId = cust.id;
-    selectedVisitDate = "ALL";
-    saveState();
-    alert("동의서 저장 및 고객 자동 등록이 완료되었습니다!");
-    if (!guestMode) switchView("chart");
   });
 
   // ================= 고객 목록 (1,153명 필터 + 페이징) =================
@@ -1748,8 +1836,10 @@
             <span class="badge" style="background:#f3ede5; color:var(--taupe-dark); margin-left:4px;">${escapeHtml(c.grade || "기본등급")}</span>
           </h3>
           <div style="font-size:12px; color:var(--muted); margin-top:4px;">
-            담당: ${escapeHtml(c.staff || "-")} · 생일: ${escapeHtml(c.birth || "-")} · 태그: ${(c.tags || []).join(", ") || "-"}<br />
+            담당: ${escapeHtml(c.staff || "-")} · 생일: ${escapeHtml(c.birth || "-")} · 태그: ${(c.tags || []).join(", ") || "-"}${c.consent_date ? ` · 동의서: ${escapeHtml(c.consent_date)}` : ""}<br />
             피부고민: ${(c.skin_concern || []).join(", ") || "-"} · 바디고민: ${(c.body_concern || []).join(", ") || "-"}
+            ${(c.medical_history && c.medical_history.length) || (c.medications && c.medications.length) || (c.allergy && c.allergy.length) ? `<br /><span style="color:#a83232; font-weight:700;">⚠️ 주의(병력/복용약/알러지): ${escapeHtml([...(c.medical_history || []), ...(c.medications || []), ...(c.allergy || [])].join(", "))}</span>` : ""}
+            ${(c.face_note && c.face_note.length) || (c.body_exp && c.body_exp.length) ? `<br />참고·시술경험: ${escapeHtml([...(c.face_note || []), ...(c.body_exp || [])].join(", "))}` : ""}
           </div>
         </div>
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
@@ -1828,7 +1918,7 @@
           <div class="field"><label>시술 · 관리명 (자유 입력)</label><input type="text" id="recName" placeholder="예: 이중턱 내돈내산, 뷰파, 10만줄" /></div>
         </div>
         <div class="grid-3">
-          <div class="field"><label>총 결제금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="recAmount" placeholder="예: 100,000" value="100,000" oninput="formatMoneyInput(this)" /></div>
+          <div class="field"><label>총 결제금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="recAmount" placeholder="0" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="formatMoneyInput(this)" /></div>
           <div class="field">
             <label>유형</label>
             <select id="recType" onchange="onRecTypeChange()">
@@ -1878,8 +1968,8 @@
           현재 잔여 선불액: <b>${prepaid.toLocaleString()}원</b> (잔액 초과 시 차감 불가)
         </div>
         <div id="splitPayWrap" class="grid-2" style="display:none; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px;">
-          <div class="field" style="margin-bottom:0;"><label>카드 결제 금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="recCardAmt" value="50,000" oninput="formatMoneyInput(this); syncSplitTotal()" /></div>
-          <div class="field" style="margin-bottom:0;"><label>현금 결제 금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="recCashAmt" value="50,000" oninput="formatMoneyInput(this); syncSplitTotal()" /></div>
+          <div class="field" style="margin-bottom:0;"><label>카드 결제 금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="recCardAmt" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="formatMoneyInput(this); syncSplitTotal()" /></div>
+          <div class="field" style="margin-bottom:0;"><label>현금 결제 금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="recCashAmt" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="formatMoneyInput(this); syncSplitTotal()" /></div>
         </div>
         <div class="field"><label>관리 메모</label><textarea id="recMemo" class="big-memo" rows="3" placeholder="부위·샷수·피부반응 등 자유 메모"></textarea></div>
         <button type="button" class="btn-full" onclick="saveVisitOrPackage(${c.id})">관리 · 결제 기록 저장</button>
@@ -2059,7 +2149,7 @@
         <h3 style="margin-bottom:12px;">💰 선불액 충전 (${escapeHtml(c.name)} 님)</h3>
         <div class="grid-2">
           <div class="field"><label>충전 날짜</label><input type="date" id="apDate" value="${todayISO(0)}" /></div>
-          <div class="field"><label>충전 금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="apAmount" value="300,000" oninput="formatMoneyInput(this)" /></div>
+          <div class="field"><label>충전 금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="apAmount" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="formatMoneyInput(this)" /></div>
           <div class="field">
             <label>결제수단 (실매출 반영)</label>
             <select id="apMethod" onchange="document.getElementById('apSplit').style.display = this.value === '카드+현금' ? 'grid' : 'none'">
@@ -3572,7 +3662,7 @@
     renderCalendar();
     renderChartView();
     if (loginRole === "admin") renderSalesAndFollowup();
-    setDiagramMode("dot");
+    setDiagramMode("pen");
   }
 
   // 30일 자동 로그인 복원

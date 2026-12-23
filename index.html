@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.2" />
+  <link rel="stylesheet" href="app.css?v=3.3" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -34,7 +34,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.2</span>
+            <span>CLOUD EDITION v3.3</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -77,11 +77,24 @@
         </div>
       </section>
 
-      <!-- 2. 전자 시술동의서 (페이스 · 바디 2탭 나노바나나 도안) -->
+      <!-- 2. 전자 시술동의서 (2: 건강/고민 체크 · 3: 페이스/바디 그리기) -->
       <section id="view-consent" class="tab-view">
         <div class="page-head">
           <h2>전자 시술동의서 (페이스 · 바디 도안)</h2>
-          <button id="guestBackBtn" class="btn btn-outline hidden" onclick="logoutApp()">잠금 화면으로</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-outline" onclick="resetConsentForm(true)">🗑 새로 쓰기</button>
+            <button id="guestBackBtn" class="btn btn-sm btn-outline hidden" onclick="logoutApp()">잠금 화면으로</button>
+          </div>
+        </div>
+
+        <div id="guestConsentDone" class="card hidden" style="text-align:center; padding:48px 24px;">
+          <div style="font-size:44px; margin-bottom:12px;">✅</div>
+          <h3 style="font-size:22px; margin-bottom:10px;">전자 시술동의서 작성이 완료되었습니다!</h3>
+          <p style="font-size:14px; color:var(--muted); margin-bottom:24px; line-height:1.7;">
+            원장님께 아이패드(또는 화면)를 건네주세요.<br />
+            다음 고객님 동의서를 작성하시려면 아래 버튼을 눌러 주세요.
+          </p>
+          <button type="button" class="btn" style="padding:14px 28px; font-size:16px;" onclick="startNextGuestConsent()">다음 손님 동의서 작성하기</button>
         </div>
 
         <form id="consentForm">
@@ -89,7 +102,7 @@
             <h3 style="margin-bottom:12px;">1. 고객 기본 정보</h3>
             <div class="grid-2">
               <div class="field"><label>고객명 *</label><input type="text" id="cName" required placeholder="성함 입력" /></div>
-              <div class="field"><label>연락처 *</label><input type="tel" id="cPhone" required placeholder="010-0000-0000" /></div>
+              <div class="field"><label>연락처 *</label><input type="tel" id="cPhone" required placeholder="010-0000-0000" oninput="formatPhoneInput(this)" /></div>
               <div class="field"><label>생년월일</label><input type="text" id="cBirth" placeholder="예: 1990.05.12" /></div>
               <div class="field"><label>직업</label><input type="text" id="cJob" placeholder="직업 입력" /></div>
             </div>
@@ -99,27 +112,7 @@
           </div>
 
           <div class="card">
-            <h3 style="margin-bottom:6px;">2. 시술 부위 터치 표시 (페이스 · 바디)</h3>
-            <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
-              고민 부위를 손가락이나 펜으로 직접 콕 찍거나 그려주세요. (도안 그림 위에 그대로 저장됩니다)
-            </p>
-            <div class="diagram-tabs">
-              <button type="button" class="d-tab active" data-diag="face" onclick="switchDiagram('face')">페이스</button>
-              <button type="button" class="d-tab" data-diag="body" onclick="switchDiagram('body')">바디 (앞·뒤)</button>
-            </div>
-            <div class="diagram-stage" id="diagramStage">
-              <img id="diagBgImg" src="assets/diagram_face.png?v=2.5" alt="시술 부위 도안" />
-              <canvas id="diagramCanvas" width="360" height="480"></canvas>
-            </div>
-            <div class="diagram-tools">
-              <button type="button" class="btn btn-sm btn-outline" onclick="setDiagramMode('dot')" id="btnModeDot">● 점 찍기</button>
-              <button type="button" class="btn btn-sm btn-outline" onclick="setDiagramMode('pen')" id="btnModePen">✎ 자유 그리기</button>
-              <button type="button" class="btn btn-sm btn-outline" onclick="clearCurrentDiagram()">현재 도안 지우기</button>
-            </div>
-          </div>
-
-          <div class="card">
-            <h3 style="margin-bottom:12px;">3. 페이스 &amp; 바디 &amp; 건강 체크</h3>
+            <h3 style="margin-bottom:12px;">2. 페이스 &amp; 바디 &amp; 건강 체크</h3>
             <label style="font-size:13px; font-weight:700;">1) 피부 상태</label>
             <div class="chips" data-group="skin_type"></div>
             <label style="font-size:13px; font-weight:700;">2) 피부 고민</label>
@@ -138,6 +131,25 @@
             <div class="chips" data-group="allergy"></div>
             <label style="font-size:13px; font-weight:700;">홍보용 사진촬영에 동의하십니까? *</label>
             <div class="chips" data-group="photo_consent" data-mode="single"></div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-bottom:6px;">3. 시술 부위 표시 (페이스 · 바디)</h3>
+            <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
+              고민 부위를 손가락이나 펜으로 직접 그려주세요. (도안 그림 위에 그대로 저장됩니다)
+            </p>
+            <div class="diagram-tabs">
+              <button type="button" class="d-tab active" data-diag="face" onclick="switchDiagram('face')">페이스</button>
+              <button type="button" class="d-tab" data-diag="body" onclick="switchDiagram('body')">바디 (앞·뒤)</button>
+            </div>
+            <div class="diagram-stage" id="diagramStage">
+              <img id="diagBgImg" src="assets/diagram_face.png?v=2.5" alt="시술 부위 도안" />
+              <canvas id="diagramCanvas" width="360" height="480"></canvas>
+            </div>
+            <div class="diagram-tools">
+              <button type="button" class="btn btn-sm btn-outline" onclick="setDiagramMode('pen')" id="btnModePen">✎ 자유 그리기</button>
+              <button type="button" class="btn btn-sm btn-outline" onclick="clearCurrentDiagram()">현재 도안 지우기</button>
+            </div>
           </div>
 
           <div class="card">
@@ -161,7 +173,7 @@
             </div>
           </div>
 
-          <button type="submit" class="btn-full" style="padding:16px; font-size:17px;">동의서 제출 및 고객 자동 등록</button>
+          <button type="submit" id="consentSubmitBtn" class="btn-full" style="padding:16px; font-size:17px;">동의서 제출 및 고객 자동 등록</button>
         </form>
       </section>
 
@@ -306,7 +318,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.2"></script>
-  <script src="app.js?v=3.2"></script>
+  <script src="menu-data.js?v=3.3"></script>
+  <script src="app.js?v=3.3"></script>
 </body>
 </html>
