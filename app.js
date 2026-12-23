@@ -1,6 +1,6 @@
 // 아미뷰티 프로급 클라우드 CRM v3.5 핵심 로직
 (function () {
-  const APP_VERSION = "3.6.1";
+  const APP_VERSION = "3.7";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -1941,10 +1941,10 @@
       })
       .join("");
 
-    const diagImgs = ["face", "body"]
-      .filter((k) => c.diagrams && c.diagrams[k])
-      .map((k) => `<img src="${c.diagrams[k]}" alt="${k} 도안" style="width:120px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:zoom-in;" onclick="openPhotoViewer(${c.id}, 'doc', '${k}')" />`)
-      .join("");
+    const hasConsentDoc = Boolean((c.consents && c.consents.length) || c.signature || c.consent_date || (c.diagrams && (c.diagrams.face || c.diagrams.body)));
+    const consentStatusHtml = hasConsentDoc
+      ? `<span class="badge b-ok">✅ 동의서 작성완료</span><button type="button" class="btn btn-sm btn-outline" onclick="openConsentDocModal(${c.id})">📄 동의서 보기</button>`
+      : `<span class="badge" style="background:#eee8e1; color:#7a6f67;">동의서 미작성</span>`;
 
     // 고객 사진첩 (날짜 탭 필터 적용, 클릭 시 확대 모달 / 좌상단 체크로 수동 비교 선택)
     const filteredPhotos = (c.photos || []).filter((p) => selectedVisitDate === "ALL" || p.date === selectedVisitDate);
@@ -2003,6 +2003,7 @@
           </div>
         </div>
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          ${consentStatusHtml}
           <span class="badge ${c.photo_consent ? "b-ok" : "b-no"}">사진동의: ${c.photo_consent ? "예" : "아니오"}</span>
           ${c.phone && c.phone !== "연락처 미등록" ? `<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="tel:${escapeHtml(String(c.phone).replace(/[^0-9+]/g, ""))}">📞 전화</a>` : ""}
           ${buildSmsHref(c.phone, `안녕하세요 ${c.name}님, 아미뷰티센터입니다 :)`) ? `<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="${buildSmsHref(c.phone, `안녕하세요 ${c.name}님, 아미뷰티센터입니다 :)`)}">💬 문자</a>` : ""}
@@ -2022,8 +2023,6 @@
       </div>
 
       ${dateTabsHtml}
-
-      ${diagImgs || c.signature ? `<div style="margin-bottom:16px;"><b style="font-size:13px;">표시 도안 &amp; 전자 서명 (누르면 크게 확대)</b><div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:8px;">${diagImgs}${c.signature ? `<img src="${c.signature}" alt="서명" style="height:80px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:zoom-in;" onclick="openPhotoViewer(${c.id}, 'doc', 'sig')" />` : ""}</div></div>` : ""}
 
       <!-- 원장님 큰 메모칸 (1초 자동 저장) -->
       <div style="margin-bottom:18px;">
@@ -2175,7 +2174,7 @@
 
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; padding-top:12px; border-top:1px solid var(--line);">
           <input type="text" id="baProgInline" value="아미뷰티 1:1 맞춤 케어" placeholder="비교카드 시술명" style="flex:1; min-width:170px;" />
-          <button type="button" class="btn" id="aiCompareBtn" onclick="generateAICompareSet(${c.id})">✨ AI 정면·좌·우 비교세트 만들기</button>
+          <button type="button" class="btn" id="aiCompareBtn" onclick="generateAICompareSet(${c.id})">✨ AI 6장 정밀 비교세트 만들기</button>
           <button type="button" class="btn btn-outline" onclick="generateBACardForCust(${c.id})">2장 수동 비교</button>
         </div>
 
@@ -2610,6 +2609,60 @@
   // ================= 7곳 전체 수정 모달 (#editModal) =================
   window.closeEditModal = function () {
     document.getElementById("editModal").classList.remove("open");
+  };
+
+  window.openConsentDocModal = function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const consentsList = (c.consents && c.consents.length)
+      ? c.consents.map((cs) => `
+          <div style="padding:8px 10px; background:#faf8f5; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; font-size:12px;">
+            <b>${escapeHtml(cs.typeLabel || "동의서")}</b> · 작성일: ${escapeHtml(cs.date || "-")} · 사진동의: ${cs.photo_consent ? "예" : "아니오"}
+            ${cs.warnings && cs.warnings.length ? `<div style="color:#a83232; font-weight:700; margin-top:4px;">⚠️ 주의 문진: ${escapeHtml(cs.warnings.join(", "))}</div>` : ""}
+          </div>`).join("")
+      : `<div style="font-size:12px; color:var(--muted);">작성일: ${escapeHtml(c.consent_date || "기록됨")}</div>`;
+
+    const diagHtml = ["face", "body"]
+      .filter((k) => c.diagrams && c.diagrams[k])
+      .map((k) => `<img src="${c.diagrams[k]}" alt="${k} 도안" style="width:180px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:zoom-in;" onclick="closeEditModal(); openPhotoViewer(${c.id}, 'doc', '${k}')" />`)
+      .join("");
+
+    const row = (lbl, val) => `
+      <div style="display:flex; gap:10px; padding:6px 0; border-bottom:1px dashed var(--line); font-size:13px;">
+        <span style="width:110px; flex-shrink:0; font-weight:700; color:var(--taupe-dark);">${lbl}</span>
+        <span style="flex:1;">${escapeHtml(val || "-")}</span>
+      </div>`;
+
+    document.getElementById("editModalBody").innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h3>📄 전자 시술동의서 원문 (${escapeHtml(c.name)} 님)</h3>
+        <button type="button" class="btn btn-sm btn-outline" onclick="closeEditModal()">닫기</button>
+      </div>
+      <div style="margin-bottom:12px;">${consentsList}</div>
+      <div style="background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-bottom:12px;">
+        ${row("성함 / 연락처", `${c.name} (${c.phone || "-"})`)}
+        ${row("생년월일 / 직업", `${c.birth || "-"} / ${c.job || "-"}`)}
+        ${row("주소 / 방문경로", `${c.address || "-"} / ${c.visit_path || "-"}`)}
+        ${row("피부 상태", (c.skin_type || []).join(", "))}
+        ${row("피부 고민", (c.skin_concern || []).join(", "))}
+        ${row("바디 고민", (c.body_concern || []).join(", "))}
+        ${row("병력 / 복용약", [...(c.medical_history || []), ...(c.medications || [])].join(", "))}
+        ${row("알러지 / 술·담배", [...(c.allergy || []), ...(c.lifestyle || [])].join(", "))}
+        ${row("홍보 사진 동의", c.photo_consent ? "동의 (예)" : "미동의 (아니오)")}
+      </div>
+      ${diagHtml || c.signature ? `
+        <div style="margin-bottom:12px;">
+          <b style="font-size:12px; display:block; margin-bottom:6px;">시술 부위 메모 · 전자 서명 (누르면 확대)</b>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            ${diagHtml}
+            ${c.signature ? `<img src="${c.signature}" alt="서명" style="height:76px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:zoom-in;" onclick="closeEditModal(); openPhotoViewer(${c.id}, 'doc', 'sig')" />` : ""}
+          </div>
+        </div>` : ""}
+      <div style="display:flex; justify-content:flex-end;">
+        <button type="button" class="btn" onclick="closeEditModal()">확인</button>
+      </div>
+    `;
+    document.getElementById("editModal").classList.add("open");
   };
 
   window.openEditCustModal = function (cid) {
@@ -3385,7 +3438,7 @@
     } catch (err) {
       alert("AI 비교세트 생성 중 오류가 발생했습니다: " + (err.message || err));
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = "✨ AI 정면·좌·우 비교세트 만들기"; }
+      if (btn) { btn.disabled = false; btn.textContent = "✨ AI 6장 정밀 비교세트 만들기"; }
     }
   };
 
