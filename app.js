@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.8.1 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.8.2 핵심 로직
 (function () {
-  const APP_VERSION = "3.8.1";
+  const APP_VERSION = "3.8.2";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -1995,7 +1995,7 @@
       .map((p) => {
         const usedDates = Array.isArray(p.used_dates) ? p.used_dates : [];
         const datesHtml = usedDates.length
-          ? `<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${usedDates.map((ud, i) => `<span style="font-size:10px; background:#f3ede5; padding:1px 6px; border-radius:4px;">${i + 1}회: ${escapeHtml(ud)}</span>`).join("")}</div>`
+          ? `<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${usedDates.map((ud, i) => `<span style="display:inline-flex; align-items:center; gap:3px; font-size:10px; background:#f3ede5; padding:1px 6px; border-radius:4px;">${i + 1}회: ${escapeHtml(ud)}<button type="button" onclick="removePackageUsedDate(${c.id}, ${p.id}, ${i})" title="이 회차 날짜 삭제" style="border:none; background:none; color:#a33; font-weight:700; cursor:pointer; padding:0 2px; font-size:11px; line-height:1;">×</button></span>`).join("")}</div>`
           : "";
         const refundTag = p.refunded ? `<span class="badge badge-refund" style="margin-left:4px;">환불완료</span>` : "";
         const transferTag = p.transferredTo ? `<span class="badge" style="background:#eee; color:#555; margin-left:4px;">${escapeHtml(p.transferredTo)}님 양도</span>` : "";
@@ -2825,11 +2825,42 @@
     renderChartView();
   };
 
+  window.removePackageUsedDate = function (cid, pid, idx) {
+    const c = state.customers.find((x) => x.id === cid);
+    const p = c && (c.packages || []).find((x) => x.id === pid);
+    if (!c || !p || !Array.isArray(p.used_dates) || idx < 0 || idx >= p.used_dates.length) return;
+    const removedDate = p.used_dates[idx];
+    if (!confirm(`${idx + 1}회 사용 기록(${removedDate})을 삭제하고 남은 횟수를 되돌릴까요?`)) return;
+    p.used_dates.splice(idx, 1);
+    const vIdx = (c.visits || []).findIndex(
+      (v) => String(v.packageId) === String(pid) && v.date === removedDate && Number(v.packageUsedDelta || 0) > 0
+    );
+    if (vIdx >= 0) c.visits.splice(vIdx, 1);
+    const prevUsed = Number(p.used || 0);
+    p.used = Math.max(p.used_dates.length, Math.max(0, prevUsed - 1));
+    if (p.used > Number(p.total || 0)) p.used = Number(p.total || 0);
+    recalcLastVisitDate(c);
+    saveState();
+    renderCustomerList();
+    renderCustomerDetail();
+    renderCalendar();
+  };
+
+  window.syncEditPkgUsedFromDates = function () {
+    const datesEl = document.getElementById("epUsedDates");
+    const usedEl = document.getElementById("epUsed");
+    if (!datesEl || !usedEl) return;
+    const parsed = datesEl.value.split(",").map((s) => s.trim()).filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s));
+    if (datesEl.value.trim() === "") usedEl.value = "0";
+    else if (parsed.length) usedEl.value = String(parsed.length);
+  };
+
   window.openEditPackageModal = function (cid, pid) {
     const c = state.customers.find((x) => x.id === cid);
     const p = c && (c.packages || []).find((x) => x.id === pid);
     if (!p) return;
     const rem = Math.max(0, Number(p.total || 0) - Number(p.used || 0));
+    const usedDatesStr = Array.isArray(p.used_dates) ? p.used_dates.join(", ") : "";
     document.getElementById("editModalBody").innerHTML = `
       <h3 style="margin-bottom:12px;">✏️ 회원권(횟수권) 수정 · 양도</h3>
       <div class="field"><label>회원권명</label><input type="text" id="epName" value="${escapeHtml(p.name)}" /></div>
@@ -2841,6 +2872,10 @@
       <div class="grid-2">
         <div class="field"><label>등록일</label><input type="date" id="epDate" value="${escapeHtml(p.date || todayISO(0))}" /></div>
         <div class="field"><label>결제수단</label><input type="text" id="epMethod" value="${escapeHtml(p.method || "카드")}" /></div>
+      </div>
+      <div class="field">
+        <label>회차별 사용 날짜 (쉼표 구분, 예: 2026-12-04, 2026-12-23)</label>
+        <input type="text" id="epUsedDates" value="${escapeHtml(usedDatesStr)}" placeholder="YYYY-MM-DD, YYYY-MM-DD" oninput="syncEditPkgUsedFromDates()" />
       </div>
       ${rem > 0 ? `
       <div style="background:#faf8f5; border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-top:8px;">
@@ -2908,10 +2943,20 @@
     p.amount = parseMoney(document.getElementById("epAmt").value);
     p.date = document.getElementById("epDate").value || p.date;
     p.method = cleanMethodName(document.getElementById("epMethod").value);
+    const datesEl = document.getElementById("epUsedDates");
+    if (datesEl) {
+      const parsedDates = datesEl.value.split(",").map((s) => s.trim()).filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s));
+      p.used_dates = parsedDates.slice(0, p.used);
+      if (parsedDates.length > p.used) {
+        p.used = Math.min(p.total, parsedDates.length);
+        p.used_dates = parsedDates.slice(0, p.used);
+      }
+    }
     saveState();
     closeEditModal();
     renderCustomerList();
     renderCustomerDetail();
+    renderCalendar();
   };
 
   // ================= v2.9: 횟수권 빠른 조정(+1/-1) & 3종 환불 =================
