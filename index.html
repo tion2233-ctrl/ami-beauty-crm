@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.4" />
+  <link rel="stylesheet" href="app.css?v=3.5" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -34,7 +34,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.4</span>
+            <span>CLOUD EDITION v3.5</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -77,14 +77,20 @@
         </div>
       </section>
 
-      <!-- 2. 전자 시술동의서 (2: 건강/고민 체크 · 3: 페이스/바디 그리기) -->
+      <!-- 2. 전자 시술동의서 (일반 · 플라즈마 · 체험단 3종 탭) -->
       <section id="view-consent" class="tab-view">
         <div class="page-head">
-          <h2>전자 시술동의서 (페이스 · 바디 도안)</h2>
+          <h2>전자 시술동의서</h2>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-outline" onclick="resetConsentForm(true)">🗑 새로 쓰기</button>
             <button id="guestBackBtn" class="btn btn-sm btn-outline hidden" onclick="logoutApp()">잠금 화면으로</button>
           </div>
+        </div>
+
+        <div class="consent-type-tabs">
+          <button type="button" class="ctype-tab active" data-ctype="general" onclick="switchConsentType('general')">일반 관리 동의서</button>
+          <button type="button" class="ctype-tab" data-ctype="plasma" onclick="switchConsentType('plasma')">플라즈마 시술 동의서</button>
+          <button type="button" class="ctype-tab" data-ctype="trial" onclick="switchConsentType('trial')">체험단 고객 관리 동의서</button>
         </div>
 
         <form id="consentForm">
@@ -101,7 +107,7 @@
             <div class="chips" data-group="visit_path" data-mode="single"></div>
           </div>
 
-          <div class="card">
+          <div class="card" id="consentSecGeneral">
             <h3 style="margin-bottom:12px;">2. 페이스 &amp; 바디 &amp; 건강 체크</h3>
             <label style="font-size:13px; font-weight:700;">1) 피부 상태</label>
             <div class="chips" data-group="skin_type"></div>
@@ -115,12 +121,49 @@
             <div class="chips" data-group="body_exp"></div>
             <label style="font-size:13px; font-weight:700;">6) 바디관리 중요 포인트 / 7) 원하는 변화</label>
             <div class="chips" data-group="body_goal"></div>
-            <label style="font-size:13px; font-weight:700;">8) 병력 / 9) 복용약 / 알러지</label>
+            <label style="font-size:13px; font-weight:700;">8) 병력 / 9) 복용약 / 알러지 / 술·담배</label>
             <div class="chips" data-group="medical_history"></div>
             <div class="chips" data-group="medications"></div>
             <div class="chips" data-group="allergy"></div>
-            <label style="font-size:13px; font-weight:700;">홍보용 사진촬영에 동의하십니까? *</label>
+            <div class="chips" data-group="lifestyle"></div>
+            <label style="font-size:13px; font-weight:700;">홍보용 사진 촬영에 동의하십니까? (동의 시 4만원 상당 선물 증정) *</label>
             <div class="chips" data-group="photo_consent" data-mode="single"></div>
+          </div>
+
+          <div class="card hidden" id="consentSecPlasma">
+            <h3 style="margin-bottom:6px;">2. 플라즈마 시술 안전 문진 (직접 체크 필수)</h3>
+            <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
+              모든 문항에 「예」 또는 「아니오」를 직접 선택해 주세요. (부분적으로 시술 부위만 편집하며, 동의 시 LED 진정재생관리 서비스 제공)
+            </p>
+            <div id="plasmaQuestionsBox"></div>
+          </div>
+
+          <div class="card hidden" id="consentSecTrial">
+            <h3 style="margin-bottom:12px;">2. 체험단 고객 피부 · 건강 · 마케팅 동의 체크</h3>
+            <label style="font-size:13px; font-weight:700;">1) 피부 상태</label>
+            <div class="chips" data-group="trial_skin_type"></div>
+            <label style="font-size:13px; font-weight:700;">2) 피부 고민</label>
+            <div class="chips" data-group="trial_skin_concern"></div>
+            <label style="font-size:13px; font-weight:700;">3) 기타 참고 사항 (술·담배 포함)</label>
+            <div class="chips" data-group="trial_face_note"></div>
+            <label style="font-size:13px; font-weight:700;">4) 최근 시술 이력</label>
+            <div class="chips" data-group="trial_recent_proc"></div>
+            <label style="font-size:13px; font-weight:700;">5) 현재 복용 약물</label>
+            <div class="chips" data-group="trial_medications"></div>
+            <label style="font-size:13px; font-weight:700;">6) 알러지 반응</label>
+            <div class="chips" data-group="trial_allergy"></div>
+            <label style="font-size:13px; font-weight:700;">7) 촬영본은 얼굴 모자이크 및 부분 편집 과정을 거쳐 아미뷰티센터 가맹점의 마케팅 용도로 활용될 수 있습니다. 이에 동의하십니까? (동의 시 4만원 상당 선물 증정) *</label>
+            <div class="chips" data-group="trial_photo_consent" data-mode="single"></div>
+            <div class="trial-notice-grid">
+              <div class="trial-notice-box">
+                <b>관리 제한 대상</b>
+                <p>• 심장질환, 의료기기 착용 · 임신/수유, 금속삽입물<br />• 악성종양, 전염성질환 · 출혈성질환, 혈우병<br />• 상처·화상·염증 부위 · 필러/보톡스 2주 이내</p>
+              </div>
+              <div class="trial-notice-box">
+                <b>관리 후 주의사항</b>
+                <p>• 시술 후 홍조·붓기·따가움·열감 등이 있을 수 있음<br />• 48시간 음주·흡연·사우나·수영장·운동 금지<br />• 딱지·각질은 자연 탈락, 제거 금지 / 수분·재생크림 &amp; 자외선 차단제 필수</p>
+              </div>
+            </div>
           </div>
 
           <div class="card">
@@ -148,16 +191,27 @@
           </div>
 
           <div class="card">
-            <h3 style="margin-bottom:10px;">4. 회원약관 및 전자 서명</h3>
-            <div style="background:#faf8f5; border:1px solid var(--line); padding:12px 14px; border-radius:8px; font-size:12px; color:var(--muted); margin-bottom:12px; line-height:1.7;">
+            <h3 style="margin-bottom:10px;">4. 약관 및 전자 서명</h3>
+            <div id="termsGeneralTrial" style="background:#faf8f5; border:1px solid var(--line); padding:12px 14px; border-radius:8px; font-size:12px; color:var(--muted); margin-bottom:12px; line-height:1.7;">
               • 등록하신 케어는 타인에게 양도가 가능합니다.<br />
               • 사후관리와 추후 발생할 수 있는 부작용 및 치료에 대한 책임은 전적으로 본인에게 있습니다.<br />
               • 회원권 개시일 이후 환불 요청은 이용 횟수에 해당하는 금액(일반가 적용)과 총 이용금액의 10% 공제 후 환급됩니다.<br />
               • 시술 시간 변경이나 취소는 예약시간 24시간 이전에 연락 주시기 바랍니다. (당일 취소 시 1회 차감)<br />
               • 이벤트 상품은 환불이 되지 않습니다.
             </div>
+            <div id="termsPlasma" class="hidden" style="background:#faf8f5; border:1px solid var(--line); padding:12px 14px; border-radius:8px; font-size:12px; color:var(--text); margin-bottom:12px; line-height:1.75;">
+              <label class="plasma-term-row"><input type="checkbox" class="plasma-term-chk" /> 본인은 본 내용을 읽었으며 모두 이해하고 플라즈마 관리를 받는데 동의합니다.</label>
+              <label class="plasma-term-row"><input type="checkbox" class="plasma-term-chk" /> 정보에 입각한 결정을 내리기 위해 관리에 대한 충분한 정보와 관련된 위험을 이해합니다.</label>
+              <label class="plasma-term-row"><input type="checkbox" class="plasma-term-chk" /> 본인이 그러한 위험을 감수하고 싶지 않다면 플라즈마 관리를 삼갈 수 있음을 이해합니다.</label>
+              <label class="plasma-term-row"><input type="checkbox" class="plasma-term-chk" /> 사후관리와 추후 발생할 수 있는 부작용 및 치료에 대한 책임은 전적으로 본인에게 있습니다.</label>
+              <label class="plasma-term-row"><input type="checkbox" class="plasma-term-chk" /> 회원권 개시일 이후 환불 요청은 이용 횟수에 해당하는 금액(일반가 적용)과 총 이용금액 10% 공제 후 환급됩니다. (홈키트 증정 금액 포함)</label>
+              <div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--line); font-size:11px; color:var(--muted);">
+                이 동의서는 본인의 의지에 의해 이루어진 서비스로 생길 수 있는 개인적인 부상이나 부작용에 대하여 관련된 관계자들은 이 모든 책임으로부터 면제된다는 내용입니다.<br />
+                이 동의서에 서명함으로써 본인은 관련된 모든 사람들에게 소송을 제기할 수 있는 권리를 양도합니다. 본인은 위와 같은 책임에 관한 내용을 완전히 이해하고 본인에게 해당하는 내용은 모두 사실임을 스스로 서명하였습니다.
+              </div>
+            </div>
             <label style="display:flex; gap:8px; align-items:center; font-size:13px; font-weight:700; margin-bottom:12px;">
-              <input type="checkbox" id="agreeTerms" checked style="width:18px; height:18px;" /> 위 기재된 내용 및 회원약관에 동의합니다.
+              <input type="checkbox" id="agreeTerms" style="width:18px; height:18px;" /> 위 기재된 내용 및 약관에 동의합니다. *
             </label>
             <div style="border:2px dashed #bfb5aa; border-radius:10px; background:#fff; touch-action:none;">
               <canvas id="sigCanvas" width="700" height="170" style="width:100%; height:150px; display:block; cursor:crosshair;"></canvas>
@@ -313,7 +367,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.4"></script>
-  <script src="app.js?v=3.4"></script>
+  <script src="menu-data.js?v=3.5"></script>
+  <script src="app.js?v=3.5"></script>
 </body>
 </html>

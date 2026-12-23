@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.4 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.5 핵심 로직
 (function () {
-  const APP_VERSION = "3.4";
+  const APP_VERSION = "3.5";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -314,8 +314,10 @@
       medical_history: c.medical_history || [],
       medications: c.medications || [],
       allergy: c.allergy || [],
+      lifestyle: c.lifestyle || [],
       consent_date: c.consent_date || "",
       photo_consent: Boolean(c.photo_consent),
+      consents: Array.isArray(c.consents) ? c.consents : [],
       memo: c.memo || "",
       prepaid: Number(c.prepaid || 0),
       prepaid_history: Array.isArray(c.prepaid_history) ? c.prepaid_history : [],
@@ -1358,20 +1360,79 @@
     return cv.toDataURL("image/jpeg", 0.88);
   }
 
-  // ================= 전자 동의서 칩 & 서명 =================
+  // ================= 전자 동의서 3종 탭 · 칩 · 플라즈마 문진 · 서명 =================
+  let currentConsentType = "general";
+
   const CHIPS = {
     visit_path: ["블로그", "SNS(인스타그램 등)", "지인소개", "간판", "기타"],
     skin_type: ["정상", "민감성", "아토피/습진", "색소질환", "지성", "건성", "여드름"],
     skin_concern: ["이마", "눈가", "볼", "턱선", "모공", "팔자주름", "여드름", "피부톤", "건조/민감/붉은기"],
-    face_note: ["없음", "임신/수유", "당뇨질환", "혈압(고/저)", "심장질환", "음주", "흡연", "운동"],
+    face_note: ["없음", "임신/수유", "당뇨질환", "혈압(고/저)", "심장질환", "술(음주)", "담배(흡연)", "운동"],
     body_concern: ["복부", "허벅지", "종아리", "등", "팔뚝", "셀룰라이트"],
     body_exp: ["없음", "다이어트주사", "기기관리", "지방흡입", "다이어트약복용", "마사지", "물리치료"],
     body_goal: ["치수", "라인", "탄력", "피로회복", "피부결&미백"],
     medical_history: ["없음", "고혈압", "심장질환", "당뇨", "임파선염", "갑상선", "자궁질환"],
     medications: ["없음", "호르몬제", "항생제", "혈액응고억제제"],
     allergy: ["없음", "화장품", "음식/약물"],
-    photo_consent: ["예", "아니오"]
+    lifestyle: ["술(음주)", "담배(흡연)", "해당 없음"],
+    photo_consent: ["예", "아니오"],
+    trial_skin_type: ["정상", "민감성", "아토피/습진", "색소질환", "지성", "건성", "여드름"],
+    trial_skin_concern: ["이마", "눈가", "볼", "턱선", "모공", "팔자주름", "여드름", "피부톤", "건조/민감/붉은기"],
+    trial_face_note: ["없음", "임신/수유", "당뇨질환", "혈압(고/저)", "심장질환", "술(음주)", "담배(흡연)", "운동"],
+    trial_recent_proc: ["없음", "필링", "레이저", "보톡스/필러"],
+    trial_medications: ["없음", "호르몬제", "항생제", "혈액응고억제제"],
+    trial_allergy: ["없음", "화장품", "음식/약물"],
+    trial_photo_consent: ["동의함", "동의하지 않음"]
   };
+
+  const PLASMA_QUESTIONS = [
+    { id: "pq1", text: "18세 미만 또는 65세 이상입니까?", warnOnYes: true },
+    { id: "pq2", text: "리도카인 알러지가 있습니까?", warnOnYes: true },
+    { id: "pq3", text: "(여성) 현재 임신중이거나 수유중입니까?", warnOnYes: true },
+    { id: "pq4", text: "아토피(콜드플라즈마 가능) 타입입니까?", warnOnYes: true },
+    { id: "pq5", text: "켈로이드 피부(패치테스트 후 가능) 타입입니까?", warnOnYes: true },
+    { id: "pq6", text: "당뇨병, 심질환(스텐트, 심박기), 간질 등을 앓고 있습니까?", warnOnYes: true },
+    { id: "pq7", text: "현재 몸상태가 좋지 않거나, 어떤 시술을 받고 있습니까?", warnOnYes: true },
+    { id: "pq8", text: "항생제, 스테로이드, 라텍스에 대한 알레르기가 있습니까?", warnOnYes: true },
+    { id: "pq9", text: "최근 3개월 이내 레이저, 보톡스, 필러, 필링 등을 받은 적이 있습니까?", warnOnYes: true },
+    { id: "pq10", text: "항우울제, 스테로이드, 아스피린, 항응고제 등을 복용하고 있습니까?", warnOnYes: true },
+    { id: "pq11", text: "피부 감염(활동하지 않더라도 헤르페스, 화농성 여드름) 등이 있습니까? (콜드플라즈마 가능)", warnOnYes: true },
+    { id: "pq12", text: "자가면역질환이나 면역 체계에 영향을 미치는 질병을 앓은 적이 있습니까?", warnOnYes: true },
+    { id: "pq13", text: "술(음주) 또는 담배(흡연)를 하십니까?", warnOnYes: false },
+    { id: "pq_photo", text: "홍보용 사진 촬영에 동의하십니까? (동의 시 4만원 상당 선물 증정) *", warnOnYes: false }
+  ];
+
+  const pqBox = document.getElementById("plasmaQuestionsBox");
+  if (pqBox) {
+    pqBox.innerHTML = "";
+    PLASMA_QUESTIONS.forEach((q, idx) => {
+      const row = document.createElement("div");
+      row.className = "plasma-q-row";
+      const txt = document.createElement("div");
+      txt.className = "plasma-q-text";
+      txt.textContent = `${idx + 1}. ${q.text}`;
+      const opts = document.createElement("div");
+      opts.className = "plasma-q-opts";
+      ["예", "아니오"].forEach((val) => {
+        const lbl = document.createElement("label");
+        lbl.className = "plasma-opt";
+        const inp = document.createElement("input");
+        inp.type = "radio";
+        inp.name = q.id;
+        inp.value = val;
+        inp.addEventListener("change", () => {
+          opts.querySelectorAll(".plasma-opt").forEach((o) => o.classList.remove("checked"));
+          lbl.classList.add("checked");
+        });
+        lbl.appendChild(inp);
+        lbl.appendChild(document.createTextNode(val));
+        opts.appendChild(lbl);
+      });
+      row.appendChild(txt);
+      row.appendChild(opts);
+      pqBox.appendChild(row);
+    });
+  }
 
   document.querySelectorAll(".chips[data-group]").forEach((box) => {
     const grp = box.getAttribute("data-group");
@@ -1383,10 +1444,6 @@
       inp.type = single ? "radio" : "checkbox";
       inp.name = grp;
       inp.value = opt;
-      if (grp === "photo_consent" && opt === "예") {
-        inp.checked = true;
-        lbl.classList.add("checked");
-      }
       inp.addEventListener("change", () => {
         if (single) box.querySelectorAll(".chip").forEach((c) => c.classList.remove("checked"));
         lbl.classList.toggle("checked", inp.checked);
@@ -1396,6 +1453,24 @@
       box.appendChild(lbl);
     });
   });
+
+  window.switchConsentType = function (ctype) {
+    currentConsentType = ctype || "general";
+    document.querySelectorAll(".ctype-tab").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-ctype") === currentConsentType);
+    });
+    const secGen = document.getElementById("consentSecGeneral");
+    const secPla = document.getElementById("consentSecPlasma");
+    const secTri = document.getElementById("consentSecTrial");
+    const tGen = document.getElementById("termsGeneralTrial");
+    const tPla = document.getElementById("termsPlasma");
+    if (secGen) secGen.classList.toggle("hidden", currentConsentType !== "general");
+    if (secPla) secPla.classList.toggle("hidden", currentConsentType !== "plasma");
+    if (secTri) secTri.classList.toggle("hidden", currentConsentType !== "trial");
+    if (tGen) tGen.classList.toggle("hidden", currentConsentType === "plasma");
+    if (tPla) tPla.classList.toggle("hidden", currentConsentType !== "plasma");
+    if (currentConsentType !== "general") switchDiagram("face");
+  };
 
   const sigCanvas = document.getElementById("sigCanvas");
   const sCtx = sigCanvas.getContext("2d");
@@ -1455,9 +1530,15 @@
       if (el) el.value = "";
     });
     document.querySelectorAll("#consentForm .chips input").forEach((inp) => {
-      const isDefaultPhoto = inp.name === "photo_consent" && inp.value === "예";
-      inp.checked = isDefaultPhoto;
-      if (inp.parentElement) inp.parentElement.classList.toggle("on", isDefaultPhoto);
+      inp.checked = false;
+      if (inp.parentElement) inp.parentElement.classList.remove("checked", "on");
+    });
+    document.querySelectorAll("#plasmaQuestionsBox input[type='radio']").forEach((inp) => {
+      inp.checked = false;
+      if (inp.parentElement) inp.parentElement.classList.remove("checked");
+    });
+    document.querySelectorAll(".plasma-term-chk").forEach((chk) => {
+      chk.checked = false;
     });
     diagData.face = null;
     diagData.body = null;
@@ -1471,7 +1552,7 @@
     setDiagramMode("pen");
     clearSig();
     const agree = document.getElementById("agreeTerms");
-    if (agree) agree.checked = true;
+    if (agree) agree.checked = false;
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -1481,8 +1562,28 @@
 
   document.getElementById("consentForm").addEventListener("submit", async function (e) {
     e.preventDefault();
+    if (currentConsentType === "general" && !getChecked("photo_consent").length) {
+      alert("홍보용 사진 촬영 동의 여부를 선택해 주세요.");
+      return;
+    }
+    if (currentConsentType === "trial" && !getChecked("trial_photo_consent").length) {
+      alert("촬영본 마케팅 활용 동의 여부를 선택해 주세요.");
+      return;
+    }
+    if (currentConsentType === "plasma") {
+      const unanswered = PLASMA_QUESTIONS.find((q) => !getChecked(q.id).length);
+      if (unanswered) {
+        alert(`플라즈마 안전 문진 항목을 모두 선택해 주세요.\n(${unanswered.text})`);
+        return;
+      }
+      const termChks = Array.from(document.querySelectorAll(".plasma-term-chk"));
+      if (termChks.some((chk) => !chk.checked)) {
+        alert("플라즈마 시술 동의 체크박스 5가지를 모두 체크해 주세요.");
+        return;
+      }
+    }
     if (!document.getElementById("agreeTerms").checked) {
-      alert("회원약관 동의에 체크해 주세요.");
+      alert("위 기재된 내용 및 약관 동의에 체크해 주세요.");
       return;
     }
     if (!sigSigned) {
@@ -1514,17 +1615,46 @@
       cust.job = document.getElementById("cJob").value.trim();
       cust.address = document.getElementById("cAddr").value.trim();
       cust.visit_path = getChecked("visit_path").join(", ");
-      cust.skin_type = getChecked("skin_type");
-      cust.skin_concern = getChecked("skin_concern");
-      cust.face_note = getChecked("face_note");
-      cust.body_concern = getChecked("body_concern");
-      cust.body_exp = getChecked("body_exp");
-      cust.body_goal = getChecked("body_goal");
-      cust.medical_history = getChecked("medical_history");
-      cust.medications = getChecked("medications");
-      cust.allergy = getChecked("allergy");
-      cust.photo_consent = getChecked("photo_consent")[0] === "예";
       cust.consent_date = todayISO(0);
+
+      let typeLabel = "일반 관리 동의서";
+      let photoAgree = false;
+      let warnings = [];
+
+      if (currentConsentType === "general") {
+        cust.skin_type = getChecked("skin_type");
+        cust.skin_concern = getChecked("skin_concern");
+        cust.face_note = getChecked("face_note");
+        cust.body_concern = getChecked("body_concern");
+        cust.body_exp = getChecked("body_exp");
+        cust.body_goal = getChecked("body_goal");
+        cust.medical_history = getChecked("medical_history");
+        cust.medications = getChecked("medications");
+        cust.allergy = getChecked("allergy");
+        cust.lifestyle = getChecked("lifestyle");
+        photoAgree = getChecked("photo_consent")[0] === "예";
+      } else if (currentConsentType === "plasma") {
+        typeLabel = "플라즈마 시술 동의서";
+        photoAgree = getChecked("pq_photo")[0] === "예";
+        PLASMA_QUESTIONS.forEach((q) => {
+          const ans = getChecked(q.id)[0];
+          if (q.warnOnYes && ans === "예") warnings.push(q.text.replace(/\?$/, ""));
+          if (q.id === "pq13" && ans === "예") {
+            cust.lifestyle = Array.from(new Set([...(cust.lifestyle || []), "술/담배 있음"]));
+          }
+        });
+      } else if (currentConsentType === "trial") {
+        typeLabel = "체험단 고객 관리 동의서";
+        cust.skin_type = getChecked("trial_skin_type");
+        cust.skin_concern = getChecked("trial_skin_concern");
+        cust.face_note = getChecked("trial_face_note");
+        cust.medications = getChecked("trial_medications");
+        cust.allergy = getChecked("trial_allergy");
+        photoAgree = getChecked("trial_photo_consent")[0] === "동의함";
+        if (!Array.isArray(cust.tags)) cust.tags = [];
+        if (!cust.tags.includes("체험단")) cust.tags.push("체험단");
+      }
+      cust.photo_consent = photoAgree;
 
       const composedDiag = {};
       for (const k of ["face", "body"]) {
@@ -1535,11 +1665,20 @@
       }
       cust.diagrams = { ...(cust.diagrams || {}), ...composedDiag };
       cust.signature = await uploadMediaToCloud(sigCanvas.toDataURL("image/png"), "png");
+      if (!Array.isArray(cust.consents)) cust.consents = [];
+      cust.consents.unshift({
+        type: currentConsentType,
+        typeLabel,
+        date: todayISO(0),
+        photo_consent: photoAgree,
+        warnings
+      });
+
       selectedCustId = cust.id;
       selectedVisitDate = "ALL";
       saveState();
       resetConsentForm(false);
-      alert("동의서 저장 및 고객 자동 등록이 완료되었습니다!");
+      alert(`${typeLabel} 저장 및 고객 자동 등록이 완료되었습니다!`);
       if (!guestMode) switchView("chart");
     } finally {
       if (subBtn) {
@@ -1835,8 +1974,10 @@
           </h3>
           <div style="font-size:12px; color:var(--muted); margin-top:4px;">
             담당: ${escapeHtml(c.staff || "-")} · 생일: ${escapeHtml(c.birth || "-")} · 태그: ${(c.tags || []).join(", ") || "-"}${c.consent_date ? ` · 동의서: ${escapeHtml(c.consent_date)}` : ""}<br />
-            피부고민: ${(c.skin_concern || []).join(", ") || "-"} · 바디고민: ${(c.body_concern || []).join(", ") || "-"}
+            피부고민: ${(c.skin_concern || []).join(", ") || "-"} · 바디고민: ${(c.body_concern || []).join(", ") || "-"}${(c.lifestyle && c.lifestyle.length) ? ` · 술·담배: ${escapeHtml(c.lifestyle.join(", "))}` : ""}
             ${(c.medical_history && c.medical_history.length) || (c.medications && c.medications.length) || (c.allergy && c.allergy.length) ? `<br /><span style="color:#a83232; font-weight:700;">⚠️ 주의(병력/복용약/알러지): ${escapeHtml([...(c.medical_history || []), ...(c.medications || []), ...(c.allergy || [])].join(", "))}</span>` : ""}
+            ${(c.consents && c.consents.some((cs) => cs.warnings && cs.warnings.length)) ? `<br /><span style="color:#a83232; font-weight:700;">⚠️ 플라즈마 주의 체크: ${escapeHtml(c.consents.flatMap((cs) => cs.warnings || []).join(", "))}</span>` : ""}
+            ${(c.consents && c.consents.length) ? `<br />작성 동의서: ${escapeHtml(c.consents.map((cs) => `${cs.typeLabel}(${cs.date})`).join(" · "))}` : ""}
             ${(c.face_note && c.face_note.length) || (c.body_exp && c.body_exp.length) ? `<br />참고·시술경험: ${escapeHtml([...(c.face_note || []), ...(c.body_exp || [])].join(", "))}` : ""}
           </div>
         </div>

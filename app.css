@@ -198,6 +198,27 @@ button, input, select, textarea { font-family: inherit; }
 .diagram-tools { display: flex; justify-content: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .diag-tool-active { background: var(--taupe) !important; color: #ffffff !important; border-color: var(--taupe) !important; }
 
+/* ================= 3종 동의서 탭 & 플라즈마/체험단 문진 ================= */
+.consent-type-tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.ctype-tab { padding: 10px 18px; border-radius: 10px; border: 1px solid #d0c6bc; background: #faf8f5; color: var(--taupe-dark); font-size: 14px; font-weight: 700; cursor: pointer; transition: all 0.15s; }
+.ctype-tab.active { background: var(--taupe); color: #ffffff; border-color: var(--taupe); }
+.plasma-q-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+.plasma-q-row:last-child { border-bottom: none; }
+.plasma-q-text { font-size: 13px; font-weight: 600; color: var(--text); flex: 1; line-height: 1.5; }
+.plasma-q-opts { display: flex; gap: 8px; flex-shrink: 0; }
+.plasma-opt { display: inline-flex; align-items: center; gap: 5px; padding: 6px 14px; border: 1px solid #d0c6bc; border-radius: 999px; background: #faf8f5; font-size: 13px; font-weight: 700; cursor: pointer; }
+.plasma-opt input { width: auto; margin: 0; display: none; }
+.plasma-opt.checked { background: var(--taupe); color: #ffffff; border-color: var(--taupe); }
+.plasma-term-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.plasma-term-row input { width: 16px; height: 16px; margin-top: 2px; flex-shrink: 0; }
+.trial-notice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.trial-notice-box { background: #faf8f5; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.65; }
+.trial-notice-box b { display: block; margin-bottom: 4px; color: var(--taupe-dark); }
+@media (max-width: 720px) {
+  .plasma-q-row { flex-direction: column; align-items: flex-start; }
+  .trial-notice-grid { grid-template-columns: 1fr; }
+}
+
 /* ================= CHIPS & FORM ================= */
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
