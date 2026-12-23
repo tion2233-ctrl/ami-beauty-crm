@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.8.2 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.8.3 핵심 로직
 (function () {
-  const APP_VERSION = "3.8.2";
+  const APP_VERSION = "3.8.3";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -288,11 +288,18 @@
       isPrepaidCharge: Boolean(v.isPrepaidCharge),
       isRefund: Boolean(v.isRefund)
     }));
-    const packages = (Array.isArray(c.packages) ? c.packages : []).map((p) => ({
-      ...p,
-      method: cleanMethodName(p.method),
-      used_dates: Array.isArray(p.used_dates) ? p.used_dates : []
-    }));
+    const packages = (Array.isArray(c.packages) ? c.packages : []).map((p) => {
+      const usedDates = Array.isArray(p.used_dates) ? p.used_dates : [];
+      const total = Math.max(1, Number(p.total || 1));
+      const used = Math.min(total, Math.max(0, Number(p.used || 0), usedDates.length));
+      return {
+        ...p,
+        total,
+        used,
+        method: cleanMethodName(p.method),
+        used_dates: usedDates
+      };
+    });
     return {
       id: c.id || Date.now() + Math.floor(Math.random() * 1000),
       thinkofyou_id: c.thinkofyou_id || "",
