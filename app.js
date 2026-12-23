@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.8 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.8.1 핵심 로직
 (function () {
-  const APP_VERSION = "3.8";
+  const APP_VERSION = "3.8.1";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -666,19 +666,49 @@
     return { dailySales, dailyCustPay, weekReal, todayReal };
   }
 
-  function matchCustomerForEvent(ev) {
-    const cidMatch = String(ev.desc || "").match(/\[CID:(\d+)\]/);
+  function extractCoreName(name) {
+    const clean = String(name || "").split("(")[0].trim();
+    const first = clean.split(/\s+/)[0] || "";
+    const core = first.replace(/님$/, "").replace(/[0-9.]+$/, "").trim();
+    return core.length >= 2 ? core : "";
+  }
+
+  function findCustomersForEvent(ev) {
+    const cidMatch = String((ev && ev.desc) || "").match(/\[CID:(\d+)\]/);
     if (cidMatch) {
       const byCid = (state.customers || []).find((c) => String(c.id) === cidMatch[1]);
-      if (byCid) return byCid;
+      if (byCid) return [byCid];
     }
-    const gName = guessNameFromTitle(ev.title);
-    if (!gName || gName.length < 2) return null;
-    return (
-      (state.customers || []).find((c) => c.name === gName) ||
-      (state.customers || []).find((c) => c.name && c.name.startsWith(gName)) ||
-      null
-    );
+    const title = String((ev && ev.title) || "");
+    if (/^(휴무|치과|병원|네일|미용실|개인|회의|세미나|교육|점심|저녁|약속)/.test(title.trim())) return [];
+    const guessed = guessNameFromTitle(title);
+    if (!guessed || guessed.length < 2) return [];
+    return (state.customers || []).filter((c) => {
+      const cname = String(c.name || "").trim();
+      if (!cname) return false;
+      if (cname === guessed || cname.startsWith(guessed) || (cname.length >= 2 && title.includes(cname))) return true;
+      const core = extractCoreName(cname);
+      return Boolean(core && (guessed === core || guessed.startsWith(core)));
+    });
+  }
+
+  function matchCustomerForEvent(ev, custMap) {
+    const matches = findCustomersForEvent(ev);
+    if (!matches.length) return null;
+    if (matches.length === 1) return matches[0];
+    if (custMap && custMap.byId) {
+      const paidMatch = matches.find((c) => {
+        const p = custMap.byId[c.id];
+        return p && (p.realTotal > 0 || p.hasPkg);
+      });
+      if (paidMatch) return paidMatch;
+    }
+    const evDate = String((ev && ev.date) || "");
+    if (evDate) {
+      const visitMatch = matches.find((c) => (c.visits || []).some((v) => v.date === evDate));
+      if (visitMatch) return visitMatch;
+    }
+    return matches.slice().sort((a, b) => String(b.last_visit_date || "").localeCompare(String(a.last_visit_date || "")))[0];
   }
 
   function isPersonalCalendarEvent(ev, cust) {
@@ -755,7 +785,7 @@
         const icHtml = icList
           .map((e) => {
             const isNaver = String(e.id || "").startsWith("ami-naver-") || String(e.title || "").includes("[네이버예약]");
-            const cust = matchCustomerForEvent(e);
+            const cust = matchCustomerForEvent(e, custMap);
             const isPersonal = isPersonalCalendarEvent(e, cust);
             const gName = guessNameFromTitle(e.title);
             const payInfo = (cust && custMap.byId[cust.id]) || custMap.byName[gName];
@@ -909,10 +939,7 @@
 
     const rowsHtml = list
       .map((ev, idx) => {
-        const guessed = guessNameFromTitle(ev.title);
-        const matches = state.customers.filter(
-          (c) => guessed && (c.name === guessed || c.name.startsWith(guessed) || ev.title.includes(c.name))
-        );
+        const matches = findCustomersForEvent(ev);
         const cust = matches.find((c) => c.phone && c.phone !== "연락처 미등록") || matches[0];
         const phone = (cust && cust.phone) || "";
         const msg = renderTomorrowSmsText(tomorrow, ev.startTime);
@@ -999,14 +1026,8 @@
   window.openICloudEventModal = function (evId) {
     const ev = icloudEvents.find((e) => e.id === evId);
     if (!ev) return;
-    const cidMatch = String(ev.desc || "").match(/\[CID:(\d+)\]/);
-    const exactCust = cidMatch ? state.customers.find((c) => String(c.id) === cidMatch[1]) : null;
     const guessed = guessNameFromTitle(ev.title);
-    const matches = exactCust
-      ? [exactCust]
-      : state.customers.filter(
-          (c) => guessed && (c.name === guessed || c.name.startsWith(guessed) || ev.title.includes(c.name))
-        );
+    const matches = findCustomersForEvent(ev);
 
     let actionArea = "";
     if (matches.length === 0) {
