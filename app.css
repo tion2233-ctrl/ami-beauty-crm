@@ -237,6 +237,8 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
 
 /* ================= CHART & SUMMARY & PHOTO GALLERY ================= */
 .crm-split { display: grid; grid-template-columns: 310px 1fr; gap: 18px; align-items: start; }
+#custList { max-height: 68vh; overflow-y: auto; padding-right: 4px; }
+.mobile-back-list-btn { display: none; }
 .cust-item { padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; margin-bottom: 8px; }
 .cust-item.active, .cust-item:hover { background: #f3ede5; border-color: var(--taupe); }
 .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
@@ -353,6 +355,10 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   .mobile-nav { display: grid; }
   .main-area { padding: 16px 14px 86px; }
   .crm-split, .grid-2, .grid-3, .menu-items-grid { grid-template-columns: 1fr; }
+  .crm-split.mobile-detail-open #custListCard { display: none; }
+  .crm-split:not(.mobile-detail-open) #custDetail { display: none; }
+  .mobile-back-list-btn { display: inline-flex !important; }
+  #custList { max-height: none; overflow-y: visible; }
   .stat-row-5 { grid-template-columns: repeat(2, 1fr); }
 }
 

@@ -1,6 +1,6 @@
 // 아미뷰티 프로급 클라우드 CRM v3.5 핵심 로직
 (function () {
-  const APP_VERSION = "3.5.2";
+  const APP_VERSION = "3.6";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -23,6 +23,7 @@
   let custFilter = "all"; // all | member | vip | recent
   let custPageSize = 30;
   let selectedVisitDate = "ALL";
+  let mobileCustDetailOpen = false;
 
   // 매출 정산판 조회 기간 상태 (v2.7)
   let salesPreset = "month"; // today | yesterday | week | month | prev_month | all | custom
@@ -556,7 +557,21 @@
     document.getElementById("loginScreen").classList.remove("hidden");
   };
 
-  window.switchView = function (name) {
+  window.openMobileCustList = function () {
+    mobileCustDetailOpen = false;
+    const split = document.getElementById("crmSplit");
+    if (split) split.classList.remove("mobile-detail-open");
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
+  window.openMobileCustDetail = function () {
+    mobileCustDetailOpen = true;
+    const split = document.getElementById("crmSplit");
+    if (split) split.classList.add("mobile-detail-open");
+    if (window.innerWidth <= 960) window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
+  window.switchView = function (name, keepDetail) {
     if (guestMode && name !== "consent") {
       alert("손님용 동의서 모드입니다. 관리자 화면은 잠금 해제 후 이용하세요.");
       return;
@@ -573,7 +588,11 @@
       b.classList.toggle("active", b.getAttribute("data-view") === name);
     });
     if (name === "calendar") renderCalendar();
-    if (name === "chart") renderChartView();
+    if (name === "chart") {
+      if (keepDetail) openMobileCustDetail();
+      else openMobileCustList();
+      renderChartView();
+    }
     if (name === "settings") renderSalesAndFollowup();
   };
 
@@ -952,7 +971,7 @@
     closeEventModal();
     selectedCustId = cid;
     selectedVisitDate = "ALL";
-    switchView("chart");
+    switchView("chart", true);
   };
 
   window.createCustomerFromEvent = function (name, fullTitle) {
@@ -968,7 +987,7 @@
     closeEventModal();
     selectedCustId = newCust.id;
     selectedVisitDate = "ALL";
-    switchView("chart");
+    switchView("chart", true);
   };
 
   window.deleteICloudEvent = async function (evId) {
@@ -1679,7 +1698,7 @@
       saveState();
       resetConsentForm(false);
       alert(`${typeLabel} 저장 및 고객 자동 등록이 완료되었습니다!`);
-      if (!guestMode) switchView("chart");
+      if (!guestMode) switchView("chart", true);
     } finally {
       if (subBtn) {
         subBtn.disabled = false;
@@ -1813,6 +1832,7 @@
     pickedBeforeId = null;
     pickedAfterId = null;
     selectedVisitDate = "ALL";
+    openMobileCustDetail();
     renderCustomerList();
     renderCustomerDetail();
   };
@@ -1965,6 +1985,7 @@
       .join("");
 
     document.getElementById("custDetail").innerHTML = `
+      <button type="button" class="btn btn-sm btn-outline mobile-back-list-btn" style="margin-bottom:10px;" onclick="openMobileCustList()">◀ 고객 목록으로</button>
       <div style="display:flex; justify-content:space-between; align-items:flex-start; padding-bottom:12px; border-bottom:1px solid var(--line); margin-bottom:14px; flex-wrap:wrap; gap:8px;">
         <div>
           <h3 style="font-size:20px;">
@@ -2159,7 +2180,10 @@
         </div>
 
         <div style="margin-top:14px;">
-          <b style="font-size:13px; display:block; margin-bottom:8px;">생성된 전후 비교카드 (${filteredCards.length}장)</b>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+            <b style="font-size:13px;">생성된 전후 비교카드 (${filteredCards.length}장)</b>
+            ${filteredCards.length ? `<button type="button" class="btn btn-sm btn-kakao" id="shareAllBABtn" onclick="shareAllBACards(${c.id})">💬 전체 한 번에 카톡 보내기 (${filteredCards.length}장)</button>` : ""}
+          </div>
           ${baHtml || '<div style="font-size:12px; color:var(--muted);">생성된 비교카드 없음</div>'}
         </div>
       </div>
@@ -3465,6 +3489,66 @@
     } catch (err) {
       if (err && err.name === "AbortError") return;
       alert("공유 중 오류가 발생했습니다: " + (err.message || err));
+    }
+  };
+
+  window.shareAllBACards = async function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const cards = (c.ba_cards || []).filter((b) => selectedVisitDate === "ALL" || b.date === selectedVisitDate);
+    if (!cards.length) {
+      alert("보낼 비교사진이 없습니다.");
+      return;
+    }
+    const btn = document.getElementById("shareAllBABtn");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "사진 묶는 중...";
+    }
+    try {
+      const files = [];
+      for (let i = 0; i < cards.length; i++) {
+        const card = cards[i];
+        let blob;
+        if (card.url.startsWith("data:")) {
+          const parts = card.url.split(",");
+          const bin = atob(parts[1]);
+          const arr = new Uint8Array(bin.length);
+          for (let j = 0; j < bin.length; j++) arr[j] = bin.charCodeAt(j);
+          blob = new Blob([arr], { type: "image/jpeg" });
+        } else {
+          const resp = await fetch(card.url);
+          blob = await resp.blob();
+        }
+        const safeAngle = String(card.angle || i + 1).replace(/[^0-9A-Za-z가-힣_-]/g, "");
+        files.push(new File([blob], `amibeauty_${c.name}_${i + 1}_${safeAngle}.jpg`, { type: "image/jpeg" }));
+      }
+      if (navigator.canShare && navigator.canShare({ files })) {
+        await navigator.share({
+          files,
+          title: "아미뷰티 전후 비교사진",
+          text: `${c.name}님 케어 전후 비교사진 (${files.length}장)입니다 :)`
+        });
+        return;
+      }
+      for (let i = 0; i < files.length; i++) {
+        const url = URL.createObjectURL(files[i]);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = files[i].name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      alert(`PC에서는 ${files.length}장이 다운로드되었습니다.\n카카오톡 PC 창에 한꺼번에 끌어다 놓으시면 바로 전송됩니다.`);
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      alert("전체 공유 중 오류가 발생했습니다: " + (err.message || err));
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = `💬 전체 한 번에 카톡 보내기 (${cards.length}장)`;
+      }
     }
   };
 

@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.5.2" />
+  <link rel="stylesheet" href="app.css?v=3.6" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -34,7 +34,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.5.2</span>
+            <span>CLOUD EDITION v3.6</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -235,8 +235,8 @@
           </div>
           <button class="btn btn-outline" onclick="loadCloudState(true)">🔄 동기화</button>
         </div>
-        <div class="crm-split">
-          <div class="card">
+        <div class="crm-split" id="crmSplit">
+          <div class="card" id="custListCard">
             <div style="display:flex; gap:6px; margin-bottom:10px;">
               <input type="text" id="custSearch" placeholder="이름·연락처·메모·태그 검색..." oninput="resetCustPageAndRender()" />
               <button class="btn" style="white-space:nowrap;" onclick="openQuickCustModal()">+ 추가</button>
@@ -367,7 +367,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.5.2"></script>
-  <script src="app.js?v=3.5.2"></script>
+  <script src="menu-data.js?v=3.6"></script>
+  <script src="app.js?v=3.6"></script>
 </body>
 </html>
