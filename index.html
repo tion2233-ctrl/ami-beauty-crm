@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.3" />
+  <link rel="stylesheet" href="app.css?v=3.4" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -34,7 +34,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.3</span>
+            <span>CLOUD EDITION v3.4</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -87,16 +87,6 @@
           </div>
         </div>
 
-        <div id="guestConsentDone" class="card hidden" style="text-align:center; padding:48px 24px;">
-          <div style="font-size:44px; margin-bottom:12px;">✅</div>
-          <h3 style="font-size:22px; margin-bottom:10px;">전자 시술동의서 작성이 완료되었습니다!</h3>
-          <p style="font-size:14px; color:var(--muted); margin-bottom:24px; line-height:1.7;">
-            원장님께 아이패드(또는 화면)를 건네주세요.<br />
-            다음 고객님 동의서를 작성하시려면 아래 버튼을 눌러 주세요.
-          </p>
-          <button type="button" class="btn" style="padding:14px 28px; font-size:16px;" onclick="startNextGuestConsent()">다음 손님 동의서 작성하기</button>
-        </div>
-
         <form id="consentForm">
           <div class="card">
             <h3 style="margin-bottom:12px;">1. 고객 기본 정보</h3>
@@ -136,7 +126,7 @@
           <div class="card">
             <h3 style="margin-bottom:6px;">3. 시술 부위 표시 (페이스 · 바디)</h3>
             <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
-              고민 부위를 손가락이나 펜으로 직접 그려주세요. (도안 그림 위에 그대로 저장됩니다)
+              도안 위와 양옆 빈 여백 어디든 손가락이나 터치펜으로 자유롭게 표시·메모하세요. (여백 메모까지 통째로 저장됩니다)
             </p>
             <div class="diagram-tabs">
               <button type="button" class="d-tab active" data-diag="face" onclick="switchDiagram('face')">페이스</button>
@@ -144,10 +134,15 @@
             </div>
             <div class="diagram-stage" id="diagramStage">
               <img id="diagBgImg" src="assets/diagram_face.png?v=2.5" alt="시술 부위 도안" />
-              <canvas id="diagramCanvas" width="360" height="480"></canvas>
+              <canvas id="diagramCanvas" width="960" height="540"></canvas>
             </div>
             <div class="diagram-tools">
-              <button type="button" class="btn btn-sm btn-outline" onclick="setDiagramMode('pen')" id="btnModePen">✎ 자유 그리기</button>
+              <button type="button" class="btn btn-sm btn-outline diag-color-btn diag-tool-active" onclick="setDiagramColor('#d23044', this)">🔴 빨강</button>
+              <button type="button" class="btn btn-sm btn-outline diag-color-btn" onclick="setDiagramColor('#22201e', this)">⚫ 검정</button>
+              <button type="button" class="btn btn-sm btn-outline diag-color-btn" onclick="setDiagramColor('#1f5fbf', this)">🔵 파랑</button>
+              <button type="button" class="btn btn-sm btn-outline diag-width-btn diag-tool-active" onclick="setDiagramWidth(2.5, this)">얇게</button>
+              <button type="button" class="btn btn-sm btn-outline diag-width-btn" onclick="setDiagramWidth(5.5, this)">굵게</button>
+              <button type="button" class="btn btn-sm btn-outline" onclick="setDiagramMode('eraser')" id="btnModeEraser">🧽 지우개</button>
               <button type="button" class="btn btn-sm btn-outline" onclick="clearCurrentDiagram()">현재 도안 지우기</button>
             </div>
           </div>
@@ -318,7 +313,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.3"></script>
-  <script src="app.js?v=3.3"></script>
+  <script src="menu-data.js?v=3.4"></script>
+  <script src="app.js?v=3.4"></script>
 </body>
 </html>

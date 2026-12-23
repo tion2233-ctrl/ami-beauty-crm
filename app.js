@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.3 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.4 핵심 로직
 (function () {
-  const APP_VERSION = "3.3";
+  const APP_VERSION = "3.4";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -542,10 +542,6 @@
     document.getElementById("loginScreen").classList.add("hidden");
     document.getElementById("appShell").classList.remove("hidden");
     document.getElementById("guestBackBtn").classList.remove("hidden");
-    const doneBox = document.getElementById("guestConsentDone");
-    const formEl = document.getElementById("consentForm");
-    if (doneBox) doneBox.classList.add("hidden");
-    if (formEl) formEl.classList.remove("hidden");
     resetConsentForm(false);
     applyRoleUI();
     switchView("consent");
@@ -1224,9 +1220,11 @@
     }
   };
 
-  // ================= 페이스 · 바디 2탭 터치 도안 =================
+  // ================= 페이스 · 바디 와이드 터치 필기 도안 =================
   let currentDiag = "face";
   let diagMode = "pen";
+  let diagColor = "#d23044";
+  let diagLineWidth = 2.5;
   const diagData = { face: null, body: null };
   const diagMarked = { face: false, body: false };
   const diagCanvas = document.getElementById("diagramCanvas");
@@ -1246,18 +1244,32 @@
     dCtx.clearRect(0, 0, diagCanvas.width, diagCanvas.height);
     if (diagData[key]) {
       const img = new Image();
-      img.onload = () => dCtx.drawImage(img, 0, 0);
+      img.onload = () => {
+        const prevOp = dCtx.globalCompositeOperation;
+        dCtx.globalCompositeOperation = "source-over";
+        dCtx.drawImage(img, 0, 0);
+        dCtx.globalCompositeOperation = prevOp;
+      };
       img.src = diagData[key];
     }
   };
 
   window.setDiagramMode = function (m) {
     diagMode = m || "pen";
-    const penBtn = document.getElementById("btnModePen");
-    if (penBtn) {
-      penBtn.style.background = diagMode === "pen" ? "#675b56" : "#fff";
-      penBtn.style.color = diagMode === "pen" ? "#fff" : "#493f3b";
-    }
+    const erBtn = document.getElementById("btnModeEraser");
+    if (erBtn) erBtn.classList.toggle("diag-tool-active", diagMode === "eraser");
+  };
+
+  window.setDiagramColor = function (color, btn) {
+    diagColor = color || "#d23044";
+    setDiagramMode("pen");
+    document.querySelectorAll(".diag-color-btn").forEach((b) => b.classList.toggle("diag-tool-active", b === btn));
+  };
+
+  window.setDiagramWidth = function (w, btn) {
+    diagLineWidth = Number(w) || 2.5;
+    setDiagramMode("pen");
+    document.querySelectorAll(".diag-width-btn").forEach((b) => b.classList.toggle("diag-tool-active", b === btn));
   };
 
   window.clearCurrentDiagram = function () {
@@ -1279,33 +1291,33 @@
   function onDiagStart(e) {
     const p = getDiagPos(e);
     diagMarked[currentDiag] = true;
-    if (diagMode === "dot") {
-      dCtx.fillStyle = "rgba(210, 48, 68, 0.88)";
-      dCtx.beginPath();
-      dCtx.arc(p.x, p.y, 8, 0, Math.PI * 2);
-      dCtx.fill();
-      dCtx.strokeStyle = "#ffffff";
-      dCtx.lineWidth = 2;
-      dCtx.stroke();
+    diagDrawing = true;
+    if (diagMode === "eraser") {
+      dCtx.globalCompositeOperation = "destination-out";
+      dCtx.strokeStyle = "rgba(0,0,0,1)";
+      dCtx.lineWidth = 18;
     } else {
-      diagDrawing = true;
-      dCtx.strokeStyle = "#d23044";
-      dCtx.lineWidth = 3;
-      dCtx.lineCap = "round";
-      dCtx.beginPath();
-      dCtx.moveTo(p.x, p.y);
+      dCtx.globalCompositeOperation = "source-over";
+      dCtx.strokeStyle = diagColor;
+      dCtx.lineWidth = diagLineWidth;
     }
+    dCtx.lineCap = "round";
+    dCtx.lineJoin = "round";
+    dCtx.beginPath();
+    dCtx.moveTo(p.x, p.y);
     e.preventDefault();
   }
   function onDiagMove(e) {
-    if (!diagDrawing || diagMode !== "pen") return;
+    if (!diagDrawing) return;
     const p = getDiagPos(e);
     dCtx.lineTo(p.x, p.y);
     dCtx.stroke();
     e.preventDefault();
   }
   function onDiagEnd() {
+    if (!diagDrawing) return;
     diagDrawing = false;
+    dCtx.globalCompositeOperation = "source-over";
     diagData[currentDiag] = diagCanvas.toDataURL("image/png");
   }
   diagCanvas.addEventListener("mousedown", onDiagStart);
@@ -1326,22 +1338,24 @@
   }
 
   async function composeDiagramWithBg(bgSrc, overlayDataUrl) {
+    const W = 960;
+    const H = 540;
     const cv = document.createElement("canvas");
-    cv.width = 360;
-    cv.height = 480;
+    cv.width = W;
+    cv.height = H;
     const ctx = cv.getContext("2d");
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, 360, 480);
+    ctx.fillRect(0, 0, W, H);
     const bgImg = await loadImageUrl(bgSrc);
-    const scale = Math.min(360 / bgImg.width, 480 / bgImg.height);
+    const scale = Math.min(W / bgImg.width, H / bgImg.height);
     const dw = bgImg.width * scale;
     const dh = bgImg.height * scale;
-    ctx.drawImage(bgImg, (360 - dw) / 2, (480 - dh) / 2, dw, dh);
+    ctx.drawImage(bgImg, (W - dw) / 2, (H - dh) / 2, dw, dh);
     if (overlayDataUrl) {
       const ovImg = await loadImageUrl(overlayDataUrl);
-      ctx.drawImage(ovImg, 0, 0, 360, 480);
+      ctx.drawImage(ovImg, 0, 0, W, H);
     }
-    return cv.toDataURL("image/jpeg", 0.85);
+    return cv.toDataURL("image/jpeg", 0.88);
   }
 
   // ================= 전자 동의서 칩 & 서명 =================
@@ -1461,14 +1475,6 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  window.startNextGuestConsent = function () {
-    const doneBox = document.getElementById("guestConsentDone");
-    const formEl = document.getElementById("consentForm");
-    if (doneBox) doneBox.classList.add("hidden");
-    if (formEl) formEl.classList.remove("hidden");
-    resetConsentForm(false);
-  };
-
   function getChecked(grp) {
     return Array.from(document.querySelectorAll(`input[name="${grp}"]:checked`)).map((i) => i.value);
   }
@@ -1533,16 +1539,8 @@
       selectedVisitDate = "ALL";
       saveState();
       resetConsentForm(false);
-
-      if (guestMode) {
-        const doneBox = document.getElementById("guestConsentDone");
-        const formEl = document.getElementById("consentForm");
-        if (formEl) formEl.classList.add("hidden");
-        if (doneBox) doneBox.classList.remove("hidden");
-      } else {
-        alert("동의서 저장 및 고객 자동 등록이 완료되었습니다!");
-        switchView("chart");
-      }
+      alert("동의서 저장 및 고객 자동 등록이 완료되었습니다!");
+      if (!guestMode) switchView("chart");
     } finally {
       if (subBtn) {
         subBtn.disabled = false;
