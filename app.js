@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.8.5 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.8.6 핵심 로직
 (function () {
-  const APP_VERSION = "3.8.5";
+  const APP_VERSION = "3.8.6";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -2302,7 +2302,6 @@
             📷 시술 후(AFTER) 올리기
             <input type="file" accept="image/*" multiple style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'AFTER', event)" />
           </label>
-          <button type="button" class="upload-label-btn upload-ghost" onclick="openGhostCamera(${c.id})">👻 전 사진 겹쳐서 찍기</button>
         </div>
 
         <div class="photo-grid">${photosHtml || '<div style="font-size:12px; color:var(--muted); grid-column:1/-1;">저장된 사진 없음</div>'}</div>
@@ -3481,179 +3480,6 @@
     if (pickedAfterId === pid) pickedAfterId = null;
     saveState();
     closePhotoViewer();
-    renderCustomerDetail();
-  };
-
-  // ================= v3.8.5: 반투명 겹침 촬영 (고스트 카메라) =================
-  let ghostState = { cid: null, stream: null, beforeList: [], idx: 0, zoom: 1.0, savedCount: 0 };
-
-  window.openGhostCamera = async function (cid) {
-    const c = state.customers.find((x) => x.id === cid);
-    if (!c) return;
-    const beforeList = (c.photos || []).filter((p) => p.tag === "BEFORE");
-    if (!beforeList.length) {
-      alert("먼저 시술 전(BEFORE) 사진을 1장 이상 등록해 주세요.");
-      return;
-    }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      alert("이 브라우저에서는 카메라 직접 촬영을 지원하지 않습니다. Safari 또는 Chrome에서 열어주세요.");
-      return;
-    }
-    let stream = null;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } },
-        audio: false
-      });
-    } catch (err) {
-      alert("카메라 권한이 거부되었거나 사용할 수 없습니다. 브라우저 설정에서 카메라를 허용해 주세요.\n(" + (err.message || err) + ")");
-      return;
-    }
-
-    ghostState = { cid, stream, beforeList, idx: 0, zoom: 1.0, savedCount: 0 };
-    const modal = document.getElementById("ghostCamModal");
-    const vid = document.getElementById("ghostVideo");
-    vid.srcObject = stream;
-    vid.style.transform = "scale(1)";
-    document.getElementById("ghostOpacityRange").value = "38";
-    document.getElementById("ghostZoomRange").value = "1.0";
-    updateGhostOpacity(38);
-    updateGhostZoom(1.0);
-    document.getElementById("ghostSavedCount").textContent = "";
-    renderGhostThumbs();
-    selectGhostBefore(0);
-    modal.classList.remove("hidden");
-  };
-
-  function renderGhostThumbs() {
-    const strip = document.getElementById("ghostThumbStrip");
-    if (!strip) return;
-    strip.innerHTML = ghostState.beforeList
-      .map(
-        (p, i) => `
-      <div class="ghost-thumb ${i === ghostState.idx ? "active" : ""}" onclick="selectGhostBefore(${i})">
-        <img src="${p.url}" alt="전사진${i + 1}" />
-        <span>${escapeHtml(p.angle || `#${i + 1}`)}</span>
-      </div>`
-      )
-      .join("");
-  }
-
-  window.selectGhostBefore = function (idx) {
-    if (!ghostState.beforeList.length) return;
-    const n = ghostState.beforeList.length;
-    ghostState.idx = ((idx % n) + n) % n;
-    const cur = ghostState.beforeList[ghostState.idx];
-    document.getElementById("ghostOverlayImg").src = cur.url;
-    document.getElementById("ghostTopInfo").textContent = `전 사진 ${ghostState.idx + 1} / ${n}${cur.angle ? " · " + cur.angle : ""}`;
-    renderGhostThumbs();
-  };
-
-  window.stepGhostBefore = function (delta) {
-    selectGhostBefore(ghostState.idx + delta);
-  };
-
-  window.updateGhostOpacity = function (val) {
-    const num = Math.max(0, Math.min(75, Number(val) || 0));
-    document.getElementById("ghostOverlayImg").style.opacity = String(num / 100);
-    document.getElementById("ghostOpLabel").textContent = `${num}%`;
-  };
-
-  window.updateGhostZoom = function (val) {
-    const z = Math.max(1.0, Math.min(2.5, Number(val) || 1.0));
-    ghostState.zoom = z;
-    document.getElementById("ghostVideo").style.transform = `scale(${z})`;
-    document.getElementById("ghostZoomLabel").textContent = `${z.toFixed(1)}x`;
-  };
-
-  window.captureGhostPhoto = async function () {
-    const vid = document.getElementById("ghostVideo");
-    const btn = document.getElementById("ghostCaptureBtn");
-    const c = state.customers.find((x) => x.id === ghostState.cid);
-    if (!vid || !vid.videoWidth || !c || (btn && btn.disabled)) return;
-
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "저장 중...";
-    }
-    try {
-      const vw = vid.videoWidth;
-      const vh = vid.videoHeight;
-      const vp = document.getElementById("ghostViewport");
-      const vpW = (vp && vp.clientWidth) || vw;
-      const vpH = (vp && vp.clientHeight) || vh;
-      const vpRatio = vpW / Math.max(1, vpH);
-      const vidRatio = vw / Math.max(1, vh);
-
-      // 화면(object-fit: cover + zoom)에 보이는 그대로 정확히 중앙 크롭
-      let baseW = vw;
-      let baseH = vh;
-      if (vidRatio > vpRatio) {
-        baseW = vh * vpRatio;
-      } else {
-        baseH = vw / vpRatio;
-      }
-      const cropW = baseW / ghostState.zoom;
-      const cropH = baseH / ghostState.zoom;
-      const sx = (vw - cropW) * 0.5;
-      const sy = (vh - cropH) * 0.5;
-
-      const scaleOut = Math.min(1.0, 1600 / Math.max(cropW, cropH));
-      const outW = Math.max(1, Math.round(cropW * scaleOut));
-      const outH = Math.max(1, Math.round(cropH * scaleOut));
-      const cv = document.createElement("canvas");
-      cv.width = outW;
-      cv.height = outH;
-      cv.getContext("2d").drawImage(vid, sx, sy, cropW, cropH, 0, 0, outW, outH);
-
-      const flash = document.getElementById("ghostFlash");
-      if (flash) {
-        flash.classList.add("on");
-        setTimeout(() => flash.classList.remove("on"), 150);
-      }
-
-      const dataUrl = cv.toDataURL("image/jpeg", 0.90);
-      const cloudUrl = await uploadMediaToCloud(dataUrl, "jpg");
-      const curBefore = ghostState.beforeList[ghostState.idx] || {};
-      const targetDate = selectedVisitDate !== "ALL" ? selectedVisitDate : todayISO(0);
-      c.photos = c.photos || [];
-      const newPhoto = {
-        id: Date.now(),
-        tag: "AFTER",
-        angle: curBefore.angle || "",
-        date: targetDate,
-        url: cloudUrl
-      };
-      c.photos.unshift(newPhoto);
-      pickedAfterId = newPhoto.id;
-      saveState();
-
-      ghostState.savedCount += 1;
-      document.getElementById("ghostSavedCount").textContent = `${ghostState.savedCount}장 저장됨`;
-      const toast = document.getElementById("ghostToast");
-      if (toast) {
-        toast.textContent = `✓ AFTER 저장 완료 (${ghostState.savedCount}장)`;
-        toast.classList.remove("hidden");
-        setTimeout(() => toast.classList.add("hidden"), 1500);
-      }
-    } catch (err) {
-      alert("촬영 사진 저장 중 오류가 발생했습니다: " + (err.message || err));
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = "📸 촬영 및 바로 저장";
-      }
-    }
-  };
-
-  window.closeGhostCamera = function () {
-    if (ghostState.stream) {
-      ghostState.stream.getTracks().forEach((t) => t.stop());
-      ghostState.stream = null;
-    }
-    const vid = document.getElementById("ghostVideo");
-    if (vid) vid.srcObject = null;
-    document.getElementById("ghostCamModal").classList.add("hidden");
     renderCustomerDetail();
   };
 
