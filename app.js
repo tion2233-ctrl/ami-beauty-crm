@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.8.6 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.8.7 핵심 로직
 (function () {
-  const APP_VERSION = "3.8.6";
+  const APP_VERSION = "3.8.7";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -1217,9 +1217,243 @@
     }
   };
 
+  // ================= v3.8.7: 시술·관리명 자동완성 (초성 + 영타 인식 + 다빈도 칩) =================
+  const CHO_LIST = ["ㄱ","ㄲ","ㄴ","ㄷ","ㄸ","ㄹ","ㅁ","ㅂ","ㅃ","ㅅ","ㅆ","ㅇ","ㅈ","ㅉ","ㅊ","ㅋ","ㅌ","ㅍ","ㅎ"];
+  const JUNG_LIST = ["ㅏ","ㅐ","ㅑ","ㅒ","ㅓ","ㅔ","ㅕ","ㅖ","ㅗ","ㅘ","ㅙ","ㅚ","ㅛ","ㅜ","ㅝ","ㅞ","ㅟ","ㅠ","ㅡ","ㅢ","ㅣ"];
+  const JONG_LIST = ["","ㄱ","ㄲ","ㄳ","ㄴ","ㄵ","ㄶ","ㄷ","ㄹ","ㄺ","ㄻ","ㄼ","ㄽ","ㄾ","ㄿ","ㅀ","ㅁ","ㅂ","ㅄ","ㅅ","ㅆ","ㅇ","ㅈ","ㅊ","ㅋ","ㅌ","ㅍ","ㅎ"];
+  const ENG_MAP = {
+    r:"ㄱ",R:"ㄲ",s:"ㄴ",e:"ㄷ",E:"ㄸ",f:"ㄹ",a:"ㅁ",q:"ㅂ",Q:"ㅃ",t:"ㅅ",T:"ㅆ",d:"ㅇ",w:"ㅈ",W:"ㅉ",c:"ㅊ",z:"ㅋ",x:"ㅌ",v:"ㅍ",g:"ㅎ",
+    k:"ㅏ",o:"ㅐ",i:"ㅑ",O:"ㅒ",j:"ㅓ",p:"ㅔ",u:"ㅕ",P:"ㅖ",h:"ㅗ",y:"ㅛ",n:"ㅜ",b:"ㅠ",m:"ㅡ",l:"ㅣ"
+  };
+  const DBL_VOWEL = {
+    "ㅗㅏ":"ㅘ","ㅗㅐ":"ㅙ","ㅗㅣ":"ㅚ","ㅜㅓ":"ㅝ","ㅜㅔ":"ㅞ","ㅜㅣ":"ㅟ","ㅡㅣ":"ㅢ"
+  };
+  const DBL_JONG = {
+    "ㄱㅅ":"ㄳ","ㄴㅈ":"ㄵ","ㄴㅎ":"ㄶ","ㄹㄱ":"ㄺ","ㄹㅁ":"ㄻ","ㄹㅂ":"ㄼ","ㄹㅅ":"ㄽ","ㄹㅌ":"ㄾ","ㄹㅍ":"ㄿ","ㄹㅎ":"ㅀ","ㅂㅅ":"ㅄ"
+  };
+
+  function extractChosung(str) {
+    let out = "";
+    for (const ch of String(str || "")) {
+      const code = ch.charCodeAt(0);
+      if (code >= 0xac00 && code <= 0xd7a3) {
+        out += CHO_LIST[Math.floor((code - 0xac00) / 588)];
+      } else {
+        out += ch;
+      }
+    }
+    return out;
+  }
+
+  function engToKo(str) {
+    const tokens = [];
+    for (const ch of String(str || "")) {
+      const j = ENG_MAP[ch] || ENG_MAP[ch.toLowerCase()];
+      tokens.push(j ? { j, isV: JUNG_LIST.includes(j) } : { raw: ch });
+    }
+    let res = "";
+    let cho = -1, jung = -1, jong = 0, jong1 = "", jong2 = "";
+    const flush = () => {
+      if (cho >= 0 && jung >= 0) {
+        res += String.fromCharCode(0xac00 + cho * 588 + jung * 28 + jong);
+      } else if (cho >= 0) {
+        res += CHO_LIST[cho];
+      } else if (jung >= 0) {
+        res += JUNG_LIST[jung];
+      }
+      cho = -1; jung = -1; jong = 0; jong1 = ""; jong2 = "";
+    };
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (t.raw !== undefined) { flush(); res += t.raw; continue; }
+      if (!t.isV) {
+        if (cho < 0) {
+          cho = CHO_LIST.indexOf(t.j);
+        } else if (jung < 0) {
+          flush();
+          cho = CHO_LIST.indexOf(t.j);
+        } else if (jong === 0) {
+          const nextV = tokens[i + 1] && tokens[i + 1].isV;
+          const ji = JONG_LIST.indexOf(t.j);
+          if (!nextV && ji > 0) { jong = ji; jong1 = t.j; }
+          else { flush(); cho = CHO_LIST.indexOf(t.j); }
+        } else if (!jong2 && DBL_JONG[jong1 + t.j]) {
+          const nextV = tokens[i + 1] && tokens[i + 1].isV;
+          if (!nextV) {
+            const dj = DBL_JONG[jong1 + t.j];
+            jong = JONG_LIST.indexOf(dj);
+            jong2 = t.j;
+          } else {
+            flush();
+            cho = CHO_LIST.indexOf(t.j);
+          }
+        } else {
+          flush();
+          cho = CHO_LIST.indexOf(t.j);
+        }
+      } else {
+        if (cho >= 0 && jung < 0) {
+          jung = JUNG_LIST.indexOf(t.j);
+        } else if (cho >= 0 && jung >= 0 && jong === 0) {
+          const dv = DBL_VOWEL[JUNG_LIST[jung] + t.j];
+          if (dv) jung = JUNG_LIST.indexOf(dv);
+          else { flush(); jung = JUNG_LIST.indexOf(t.j); }
+        } else if (cho >= 0 && jung >= 0 && jong > 0) {
+          if (jong2) {
+            const keep = jong1, move = jong2;
+            jong = JONG_LIST.indexOf(keep); jong2 = "";
+            flush();
+            cho = CHO_LIST.indexOf(move);
+            jung = JUNG_LIST.indexOf(t.j);
+          } else {
+            const move = jong1;
+            jong = 0; jong1 = "";
+            flush();
+            cho = CHO_LIST.indexOf(move);
+            jung = JUNG_LIST.indexOf(t.j);
+          }
+        } else if (cho < 0 && jung >= 0) {
+          const dv = DBL_VOWEL[JUNG_LIST[jung] + t.j];
+          if (dv) jung = JUNG_LIST.indexOf(dv);
+          else { flush(); jung = JUNG_LIST.indexOf(t.j); }
+        } else {
+          flush();
+          jung = JUNG_LIST.indexOf(t.j);
+        }
+      }
+    }
+    flush();
+    return res;
+  }
+
+  function getTreatmentCandidates() {
+    const map = new Map();
+    const upsert = (name, count, p1, note) => {
+      const clean = String(name || "").trim();
+      if (!clean) return;
+      const cur = map.get(clean) || { name: clean, count: 0, p1: 0, note: "" };
+      cur.count += count;
+      if (!cur.p1 && p1) cur.p1 = p1;
+      if (!cur.note && note) cur.note = note;
+      map.set(clean, cur);
+    };
+    (state.customers || []).forEach((c) => {
+      (c.visits || []).forEach((v) => {
+        if (!v.isRefund && v.name) upsert(v.name, 1, 0, "");
+      });
+      (c.packages || []).forEach((p) => {
+        if (p.name) upsert(p.name, 1, 0, "");
+      });
+    });
+    (window.AMI_MENU_CATEGORIES || []).forEach((cat) => {
+      (cat.items || []).forEach((it) => upsert(it.name, 0, it.p1 || 0, it.note || ""));
+    });
+    return Array.from(map.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "ko"));
+  }
+
+  function searchTreatmentCandidates(rawQuery, limit = 10) {
+    const list = getTreatmentCandidates();
+    const q = String(rawQuery || "").trim().toLowerCase();
+    if (!q) return list.slice(0, limit);
+    const hasEng = /[a-zA-Z]/.test(q);
+    const koFromEng = hasEng ? engToKo(String(rawQuery || "").trim()).toLowerCase() : "";
+    const qCho = extractChosung(q);
+    const engCho = koFromEng ? extractChosung(koFromEng) : "";
+
+    return list.filter((it) => {
+      const n = it.name.toLowerCase();
+      const nNoSp = n.replace(/\s+/g, "");
+      const nCho = extractChosung(nNoSp);
+      if (n.includes(q) || nNoSp.includes(q.replace(/\s+/g, ""))) return true;
+      if (qCho && nCho.includes(qCho)) return true;
+      if (koFromEng && (n.includes(koFromEng) || nNoSp.includes(koFromEng.replace(/\s+/g, "")))) return true;
+      if (engCho && nCho.includes(engCho)) return true;
+      return false;
+    }).slice(0, limit);
+  }
+
+  function renderQuickTreatChipsHtml(targetFn, limit) {
+    const top = getTreatmentCandidates().slice(0, limit);
+    return top.map((it) => `<button type="button" class="quick-treat-chip" data-name="${escapeHtml(it.name)}" data-p1="${it.p1 || 0}" onclick="${targetFn}(this.dataset.name, Number(this.dataset.p1 || 0))">${escapeHtml(it.name)}</button>`).join("");
+  }
+
+  window.onRecNameInput = function (rawVal) {
+    const sug = document.getElementById("recNameSuggest");
+    if (!sug) return;
+    const matches = searchTreatmentCandidates(rawVal, 10);
+    if (!matches.length) {
+      sug.innerHTML = "";
+      sug.classList.add("hidden");
+      return;
+    }
+    sug.innerHTML = matches.map((it) => `
+      <div class="bk-suggest-item" data-name="${escapeHtml(it.name)}" data-p1="${it.p1 || 0}" onclick="pickRecName(this.dataset.name, Number(this.dataset.p1 || 0))">
+        <span><b>${escapeHtml(it.name)}</b>${it.note ? ` <span style="color:var(--muted);">· ${escapeHtml(it.note)}</span>` : ""}</span>
+        <span style="color:var(--taupe-dark); font-weight:700;">${it.p1 ? it.p1.toLocaleString() + "원" : (it.count ? `${it.count}회` : "")}</span>
+      </div>`).join("");
+    sug.classList.remove("hidden");
+  };
+
+  window.pickRecName = function (name, p1) {
+    const inp = document.getElementById("recName");
+    if (inp) inp.value = name;
+    const amtEl = document.getElementById("recAmount");
+    if (amtEl && p1 > 0 && (!amtEl.value || amtEl.value === "0")) {
+      amtEl.value = formatMoney(p1);
+    }
+    const sug = document.getElementById("recNameSuggest");
+    if (sug) { sug.innerHTML = ""; sug.classList.add("hidden"); }
+  };
+
+  window.onBkTitleInput = function (rawVal) {
+    const sug = document.getElementById("bkTitleSuggest");
+    if (!sug) return;
+    const matches = searchTreatmentCandidates(rawVal, 8);
+    if (!matches.length) {
+      sug.innerHTML = "";
+      sug.classList.add("hidden");
+      return;
+    }
+    sug.innerHTML = matches.map((it) => `
+      <div class="bk-suggest-item" data-name="${escapeHtml(it.name)}" onclick="pickBkTitle(this.dataset.name)">
+        <span><b>${escapeHtml(it.name)}</b></span>
+        <span style="color:var(--muted); font-size:11px;">${it.count ? `사용 ${it.count}회` : "메뉴"}</span>
+      </div>`).join("");
+    sug.classList.remove("hidden");
+  };
+
+  window.pickBkTitle = function (name) {
+    const inp = document.getElementById("bkTitle");
+    if (inp) inp.value = name;
+    const sug = document.getElementById("bkTitleSuggest");
+    if (sug) { sug.innerHTML = ""; sug.classList.add("hidden"); }
+  };
+
+  function resetTreatmentSuggests() {
+    ["recNameSuggest", "bkTitleSuggest"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) { el.innerHTML = ""; el.classList.add("hidden"); }
+    });
+    const bkChips = document.getElementById("bkQuickTreatChips");
+    if (bkChips) bkChips.innerHTML = renderQuickTreatChipsHtml("pickBkTitle", 6);
+  }
+
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (!t.closest || (!t.closest("#recName") && !t.closest("#recNameSuggest"))) {
+      const s1 = document.getElementById("recNameSuggest");
+      if (s1) s1.classList.add("hidden");
+    }
+    if (!t.closest || (!t.closest("#bkTitle") && !t.closest("#bkTitleSuggest"))) {
+      const s2 = document.getElementById("bkTitleSuggest");
+      if (s2) s2.classList.add("hidden");
+    }
+  });
+
   window.openBookingModal = function (dateStr, hourNum) {
     ensureBookingHourOptions();
     resetBookingSuggestUI();
+    resetTreatmentSuggests();
     editingBookingUid = null;
     editingBookingHref = "";
     document.getElementById("bkModalTitle").textContent = "새 iCloud 「직장」 예약 등록";
@@ -1239,6 +1473,7 @@
     closeEventModal();
     ensureBookingHourOptions();
     resetBookingSuggestUI();
+    resetTreatmentSuggests();
     editingBookingUid = ev.id;
     editingBookingHref = ev.href || "";
     const cidM = String(ev.desc || "").match(/\[CID:(\d+)\]/);
@@ -2208,7 +2443,12 @@
 
         <div class="grid-2">
           <div class="field"><label>날짜</label><input type="date" id="recDate" value="${selectedVisitDate !== "ALL" ? selectedVisitDate : todayISO(0)}" /></div>
-          <div class="field"><label>시술 · 관리명 (자유 입력)</label><input type="text" id="recName" placeholder="예: 이중턱 내돈내산, 뷰파, 10만줄" /></div>
+          <div class="field" style="position:relative;">
+            <label>시술 · 관리명 (자유 입력 · 초성/영타 자동완성)</label>
+            <input type="text" id="recName" autocomplete="off" placeholder="예: 티리온, ㅌㄹㅇ, xlfldhs, 10만줄" oninput="onRecNameInput(this.value)" onfocus="onRecNameInput(this.value)" />
+            <div id="recNameSuggest" class="bk-suggest-list hidden"></div>
+            <div class="quick-treat-chips">${renderQuickTreatChipsHtml("pickRecName", 8)}</div>
+          </div>
         </div>
         <div class="grid-3">
           <div class="field"><label>총 결제금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="recAmount" placeholder="0" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="formatMoneyInput(this)" /></div>
