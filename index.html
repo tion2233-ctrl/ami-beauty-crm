@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.8.4" />
+  <link rel="stylesheet" href="app.css?v=3.8.5" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -34,7 +34,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.8.4</span>
+            <span>CLOUD EDITION v3.8.5</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -377,7 +377,41 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.8.4"></script>
-  <script src="app.js?v=3.8.4"></script>
+  <!-- 반투명 겹침 촬영 (고스트 카메라 v3.8.5) -->
+  <div id="ghostCamModal" class="ghost-cam-modal hidden">
+    <div class="ghost-top-bar">
+      <button type="button" class="btn btn-sm btn-outline" onclick="stepGhostBefore(-1)">◀ 이전</button>
+      <div class="ghost-top-title" id="ghostTopInfo">전 사진 1 / 1</div>
+      <button type="button" class="btn btn-sm btn-outline" onclick="stepGhostBefore(1)">다음 ▶</button>
+      <button type="button" class="btn btn-sm btn-danger" onclick="closeGhostCamera()">닫기 ✕</button>
+    </div>
+    <div class="ghost-viewport" id="ghostViewport">
+      <video id="ghostVideo" autoplay playsinline muted></video>
+      <img id="ghostOverlayImg" alt="기준 전 사진" style="opacity:0.38;" />
+      <div class="ghost-crosshair"></div>
+      <div class="ghost-flash" id="ghostFlash"></div>
+      <div class="ghost-toast hidden" id="ghostToast">저장됨</div>
+    </div>
+    <div class="ghost-bottom-bar">
+      <div class="ghost-sliders">
+        <label class="ghost-slider-row">
+          <span>투명도 <b id="ghostOpLabel">38%</b></span>
+          <input type="range" id="ghostOpacityRange" min="0" max="75" value="38" oninput="updateGhostOpacity(this.value)" />
+        </label>
+        <label class="ghost-slider-row">
+          <span>확대 <b id="ghostZoomLabel">1.0x</b></span>
+          <input type="range" id="ghostZoomRange" min="1.0" max="2.5" step="0.1" value="1.0" oninput="updateGhostZoom(this.value)" />
+        </label>
+      </div>
+      <div class="ghost-thumb-strip" id="ghostThumbStrip"></div>
+      <div class="ghost-shutter-row">
+        <button type="button" class="ghost-shutter-btn" id="ghostCaptureBtn" onclick="captureGhostPhoto()">📸 촬영 및 바로 저장</button>
+        <span id="ghostSavedCount" style="font-size:12px; color:#d8b4fe; font-weight:700;"></span>
+      </div>
+    </div>
+  </div>
+
+  <script src="menu-data.js?v=3.8.5"></script>
+  <script src="app.js?v=3.8.5"></script>
 </body>
 </html>
