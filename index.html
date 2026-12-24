@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.8.3" />
+  <link rel="stylesheet" href="app.css?v=3.8.4" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -34,7 +34,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.8.3</span>
+            <span>CLOUD EDITION v3.8.4</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -352,6 +352,9 @@
       <div class="field"><label>고객명 *</label><input type="text" id="qName" placeholder="성함 입력" /></div>
       <div class="field"><label>연락처</label><input type="tel" id="qPhone" placeholder="010-0000-0000 (미입력 시 임시 생성)" /></div>
       <div class="field"><label>메모</label><textarea id="qMemo" rows="3" placeholder="예: 당근 온다 10만줄 상담"></textarea></div>
+      <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; color:#6b21a8; margin-bottom:10px; cursor:pointer;">
+        <input type="checkbox" id="qIsTrial" style="width:16px; height:16px;" /> 체험단 고객으로 등록 (태그 자동 부여)
+      </label>
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
         <button class="btn btn-outline" onclick="closeQuickCustModal()">취소</button>
         <button class="btn" onclick="saveQuickCust()">등록 후 차트 열기</button>
@@ -374,7 +377,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.8.3"></script>
-  <script src="app.js?v=3.8.3"></script>
+  <script src="menu-data.js?v=3.8.4"></script>
+  <script src="app.js?v=3.8.4"></script>
 </body>
 </html>

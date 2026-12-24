@@ -259,6 +259,7 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
 .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
 .b-ok { background: #e3f3e8; color: #1d6b38; }
 .b-no { background: #f4e6e6; color: #8c2f2f; }
+.b-trial { background: #f3e8ff; color: #6b21a8; border: 1px solid #d8b4fe; }
 
 .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
 .stat-row-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 16px; }

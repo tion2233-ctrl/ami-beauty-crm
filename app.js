@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.8.3 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.8.4 핵심 로직
 (function () {
-  const APP_VERSION = "3.8.3";
+  const APP_VERSION = "3.8.4";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -20,7 +20,7 @@
   let versionTimerStarted = false;
 
   // 고객 목록 필터 · 페이징 상태 (1,153명+ 대응)
-  let custFilter = "all"; // all | member | vip | recent
+  let custFilter = "all"; // all | member | vip | trial | recent
   let custPageSize = 30;
   let selectedVisitDate = "ALL";
   let mobileCustDetailOpen = false;
@@ -1843,10 +1843,21 @@
     renderCustomerList();
   };
 
+  function isTrialCustomer(c) {
+    if (!c) return false;
+    if ((c.tags || []).some((t) => String(t).includes("체험단"))) return true;
+    if ((c.consents || []).some((cs) => cs.type === "trial" || String(cs.typeLabel || "").includes("체험단"))) return true;
+    if (String(c.grade || "").includes("체험단")) return true;
+    if (String(c.memo || "").includes("체험단")) return true;
+    return false;
+  }
+
   window.openQuickCustModal = function () {
     document.getElementById("qName").value = "";
     document.getElementById("qPhone").value = "";
     document.getElementById("qMemo").value = "";
+    const qTrialEl = document.getElementById("qIsTrial");
+    if (qTrialEl) qTrialEl.checked = false;
     document.getElementById("quickCustModal").classList.add("open");
   };
   window.closeQuickCustModal = function () {
@@ -1860,7 +1871,8 @@
     }
     const phone = document.getElementById("qPhone").value.trim() || "연락처 미등록";
     const memo = document.getElementById("qMemo").value.trim();
-    const cust = normalizeCustomer({ id: Date.now(), name, phone, memo });
+    const isTrial = Boolean(document.getElementById("qIsTrial") && document.getElementById("qIsTrial").checked);
+    const cust = normalizeCustomer({ id: Date.now(), name, phone, memo, tags: isTrial ? ["체험단"] : [] });
     state.customers.unshift(cust);
     selectedCustId = cust.id;
     selectedVisitDate = "ALL";
@@ -1874,6 +1886,7 @@
       { k: "all", label: "전체" },
       { k: "member", label: "선불·횟수권" },
       { k: "vip", label: "VIP" },
+      { k: "trial", label: "체험단" },
       { k: "recent", label: "최근방문" }
     ];
     const bar = document.getElementById("custFilterBar");
@@ -1895,6 +1908,9 @@
       }
       if (custFilter === "vip") {
         return (c.grade || "").includes("VIP") || (c.tags || []).some((t) => t.includes("VIP"));
+      }
+      if (custFilter === "trial") {
+        return isTrialCustomer(c);
       }
       if (custFilter === "recent") {
         return Boolean(c.last_visit_date || (c.visits && c.visits.length));
@@ -1918,11 +1934,15 @@
       .map((c) => {
         const rem = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
         const prep = Number(c.prepaid || 0);
+        const trialBadge = isTrialCustomer(c) ? `<span class="badge b-trial">체험단</span>` : "";
         return `
         <div class="cust-item ${c.id === selectedCustId ? "active" : ""}" onclick="selectCust(${c.id})">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <b>${escapeHtml(c.name)}</b>
-            <span class="badge ${c.grade && c.grade !== "기본등급" ? "b-ok" : ""}" style="background:#f3ede5; color:var(--taupe-dark);">${escapeHtml(c.grade || "기본등급")}</span>
+            <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+              ${trialBadge}
+              <span class="badge ${c.grade && c.grade !== "기본등급" ? "b-ok" : ""}" style="background:#f3ede5; color:var(--taupe-dark);">${escapeHtml(c.grade || "기본등급")}</span>
+            </div>
           </div>
           <div style="font-size:12px; color:var(--muted); margin-top:3px;">
             ${escapeHtml(c.phone || "연락처 없음")}
@@ -2105,6 +2125,7 @@
             ${escapeHtml(c.name)}
             <span style="font-size:13px; color:var(--muted); font-weight:400;">(${escapeHtml(c.phone || "연락처 없음")})</span>
             <span class="badge" style="background:#f3ede5; color:var(--taupe-dark); margin-left:4px;">${escapeHtml(c.grade || "기본등급")}</span>
+            ${isTrialCustomer(c) ? `<span class="badge b-trial" style="margin-left:4px;">체험단</span>` : ""}
           </h3>
           <div style="font-size:12px; color:var(--muted); margin-top:4px;">
             담당: ${escapeHtml(c.staff || "-")} · 생일: ${escapeHtml(c.birth || "-")} · 태그: ${(c.tags || []).join(", ") || "-"}${c.consent_date ? ` · 동의서: ${escapeHtml(c.consent_date)}` : ""}<br />
@@ -2794,6 +2815,9 @@
         <div class="field"><label>미수금</label><input type="text" inputmode="numeric" class="amt-input" id="ecUnpaid" value="${formatMoney(c.unpaid || 0)}" oninput="formatMoneyInput(this)" /></div>
       </div>
       <div class="field"><label>태그 (쉼표 구분)</label><input type="text" id="ecTags" value="${escapeHtml((c.tags || []).join(", "))}" /></div>
+      <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; color:#6b21a8; margin-bottom:10px; cursor:pointer;">
+        <input type="checkbox" id="ecIsTrial" ${isTrialCustomer(c) ? "checked" : ""} style="width:16px; height:16px;" /> 체험단 고객 표시 (체험단 태그 자동 추가/제거)
+      </label>
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
         <button class="btn btn-outline" onclick="closeEditModal()">취소</button>
         <button class="btn" onclick="saveEditCust(${c.id})">저장</button>
@@ -2816,6 +2840,14 @@
     c.points = parseMoney(document.getElementById("ecPoints").value);
     c.unpaid = parseMoney(document.getElementById("ecUnpaid").value);
     c.tags = document.getElementById("ecTags").value.split(",").map((s) => s.trim()).filter(Boolean);
+    const ecTrialEl = document.getElementById("ecIsTrial");
+    if (ecTrialEl) {
+      if (ecTrialEl.checked) {
+        if (!c.tags.includes("체험단")) c.tags.push("체험단");
+      } else {
+        c.tags = c.tags.filter((t) => t !== "체험단");
+      }
+    }
     saveState();
     closeEditModal();
     renderCustomerList();
