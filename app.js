@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.8.8 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.8.9 핵심 로직
 (function () {
-  const APP_VERSION = "3.8.8";
+  const APP_VERSION = "3.8.9";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -319,6 +319,7 @@
       skin_type: c.skin_type || [],
       skin_concern: c.skin_concern || [],
       face_note: c.face_note || [],
+      recent_proc: Array.isArray(c.recent_proc) ? c.recent_proc : [],
       body_concern: c.body_concern || [],
       body_exp: c.body_exp || [],
       body_goal: c.body_goal || [],
@@ -407,9 +408,11 @@
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       setCloudBadge(`☁️ 클라우드 실시간 저장됨 (${data.savedAt || "완료"})`);
+      return true;
     } catch (e) {
       console.warn("클라우드 상태 저장 실패:", e);
       setCloudBadge("⚠️ 클라우드 저장 대기 (네트워크 확인)");
+      return false;
     }
   }
 
@@ -435,16 +438,18 @@
         } catch (err) {
           console.warn("로컬 보조 캐시 생략(용량 초과):", err.name || err);
         }
-        renderAll();
+        if (!guestMode) renderAll();
         lastCloudLoadAt = Date.now();
         setCloudBadge(`☁️ 클라우드 실시간 저장됨 (고객 ${state.customers.length}명)`);
         if (showToast) alert(`클라우드 최신 고객 차트(${state.customers.length}명)와 사진을 불러왔습니다.`);
       } else {
         await pushStateToCloud();
       }
+      return true;
     } catch (e) {
       console.warn("클라우드 불러오기 실패:", e);
       setCloudBadge("⚠️ 클라우드 연결 대기 (오프라인 모드)");
+      return false;
     }
   };
 
@@ -558,6 +563,7 @@
     resetConsentForm(false);
     applyRoleUI();
     switchView("consent");
+    loadCloudState(false);
   };
 
   window.logoutApp = function () {
@@ -1974,14 +1980,28 @@
       subBtn.textContent = "저장 중...";
     }
     try {
+      const synced = await window.loadCloudState(false);
+      if (!synced && guestMode && !(state.customers && state.customers.length)) {
+        alert("클라우드 고객 목록 연결에 실패해 저장을 중단했습니다.\n네트워크(와이파이)를 확인한 뒤 다시 눌러주세요.");
+        return;
+      }
       diagData[currentDiag] = diagCanvas.toDataURL("image/png");
       const name = document.getElementById("cName").value.trim();
       const phone = document.getElementById("cPhone").value.trim();
       const normPhone = phone.replace(/\D/g, "");
+      const normName = name.replace(/\s+/g, "").toLowerCase();
       let cust = state.customers.find((c) => {
         const cp = String(c.phone || "").replace(/\D/g, "");
         return (normPhone && cp === normPhone) || (phone && c.phone === phone);
       });
+      if (!cust && normName) {
+        cust = state.customers.find((c) => {
+          const cn = String(c.name || "").replace(/\s+/g, "").toLowerCase();
+          const cp = String(c.phone || "").replace(/\D/g, "");
+          const noPhone = !cp || String(c.phone || "").trim() === "연락처 미등록";
+          return cn === normName && noPhone;
+        });
+      }
       if (!cust) {
         cust = normalizeCustomer({ id: Date.now(), name, phone });
         state.customers.unshift(cust);
@@ -2025,6 +2045,7 @@
         cust.skin_type = getChecked("trial_skin_type");
         cust.skin_concern = getChecked("trial_skin_concern");
         cust.face_note = getChecked("trial_face_note");
+        cust.recent_proc = getChecked("trial_recent_proc");
         cust.medications = getChecked("trial_medications");
         cust.allergy = getChecked("trial_allergy");
         photoAgree = getChecked("trial_photo_consent")[0] === "동의함";
@@ -2053,10 +2074,26 @@
 
       selectedCustId = cust.id;
       selectedVisitDate = "ALL";
-      saveState();
+      try {
+        localStorage.setItem(STORE_KEY, JSON.stringify(state));
+      } catch (storageErr) {
+        console.warn("로컬 보조 캐시 생략(클라우드 저장 사용):", storageErr.name || storageErr);
+      }
+      clearTimeout(cloudSyncTimer);
+      const cloudOk = await pushStateToCloud();
+      if (!cloudOk) {
+        alert("이 기기에는 임시 저장되었으나 클라우드 서버 전송에 실패했습니다.\n네트워크 확인 후 다시 한 번 제출하거나 동기화를 눌러주세요.");
+        return;
+      }
       resetConsentForm(false);
+      renderCalendar();
+      renderCustomerList();
+      renderCustomerDetail();
       alert(`${typeLabel} 저장 및 고객 자동 등록이 완료되었습니다!`);
       if (!guestMode) switchView("chart", true);
+    } catch (err) {
+      console.error("전자동의서 저장 실패:", err);
+      alert("전자동의서 저장 중 오류가 발생했습니다.\n(" + (err && err.message ? err.message : err) + ")\n잠시 후 다시 눌러주세요.");
     } finally {
       if (subBtn) {
         subBtn.disabled = false;
@@ -3161,6 +3198,7 @@
         ${row("주소 / 방문경로", `${c.address || "-"} / ${c.visit_path || "-"}`)}
         ${row("피부 상태", (c.skin_type || []).join(", "))}
         ${row("피부 고민", (c.skin_concern || []).join(", "))}
+        ${c.recent_proc && c.recent_proc.length ? row("최근 시술 이력", c.recent_proc.join(", ")) : ""}
         ${row("바디 고민", (c.body_concern || []).join(", "))}
         ${row("병력 / 복용약", [...(c.medical_history || []), ...(c.medications || [])].join(", "))}
         ${row("알러지 / 술·담배", [...(c.allergy || []), ...(c.lifestyle || [])].join(", "))}
@@ -4451,14 +4489,39 @@
     const rangeTitle = salesStartDate || salesEndDate ? `${salesStartDate || "처음"} ~ ${salesEndDate || "오늘"}` : "전체 기간";
     lastSalesMeta = { rangeTitle, periodReal, byMethod };
     let totalUnpaidBalance = 0;
-    let unpaidCustCount = 0;
+    const unpaidCustList = [];
     state.customers.forEach((c) => {
       const u = Number(c.unpaid || 0);
       if (u > 0) {
         totalUnpaidBalance += u;
-        unpaidCustCount += 1;
+        const debtVisit = (c.visits || []).find((v) => cleanMethodName(v.method) === "미수금" || Number(v.unpaidAmount || 0) > 0);
+        unpaidCustList.push({
+          id: c.id,
+          name: c.name,
+          phone: c.phone || "",
+          unpaid: u,
+          debtDate: (debtVisit && debtVisit.date) || c.last_visit_date || "-"
+        });
       }
     });
+    unpaidCustList.sort((a, b) => b.unpaid - a.unpaid);
+    const unpaidCustCount = unpaidCustList.length;
+    const unpaidLedgerRowsHtml = unpaidCustList.map((u) => {
+      const smsHref = buildSmsHref(u.phone, `안녕하세요 ${u.name}님, 아미뷰티센터입니다 :)`);
+      return `
+        <tr>
+          <td><span class="sales-cust-link" onclick="jumpToCustomer(${u.id})">${escapeHtml(u.name)}</span></td>
+          <td>${escapeHtml(u.phone || "-")}</td>
+          <td>${escapeHtml(u.debtDate)}</td>
+          <td style="font-weight:800; color:#b52b4f;">${u.unpaid.toLocaleString()}원</td>
+          <td>
+            <div style="display:flex; gap:4px; align-items:center;">
+              ${smsHref ? `<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="${smsHref}">💬 문자</a>` : ""}
+              <button type="button" class="btn btn-sm btn-debt" onclick="openCollectUnpaidModal(${u.id})">💳 바로 수금</button>
+            </div>
+          </td>
+        </tr>`;
+    }).join("");
     const methodHtml = Object.entries(byMethod)
       .map(([k, v]) => `<div class="stat-box ${k === "미수금" ? "stat-box-debt" : ""}"><span>${k === "미수금" ? "기간 내 신규 미수 (실매출 제외)" : escapeHtml(k)}</span><b>${v.toLocaleString()}원</b></div>`)
       .join("");
@@ -4497,7 +4560,7 @@
         <div class="stat-box"><span>오늘 실매출 (${today})</span><b>${todayReal.toLocaleString()}원</b></div>
         <div class="stat-box"><span>선불·회원권 사용 (${periodDeductCnt}건)</span><b>${periodDeductAmt.toLocaleString()}원</b></div>
         <div class="stat-box"><span>전체 누적 실매출</span><b>${allReal.toLocaleString()}원</b></div>
-        <div class="stat-box stat-box-debt" style="cursor:pointer;" onclick="jumpToUnpaidFilter()"><span>현재 미수금 잔액 (${unpaidCustCount}명)</span><b>${totalUnpaidBalance.toLocaleString()}원</b></div>
+        <div class="stat-box stat-box-debt" style="cursor:pointer;" onclick="scrollToUnpaidLedger()"><span>현재 미수금 잔액 (${unpaidCustCount}명)</span><b>${totalUnpaidBalance.toLocaleString()}원</b></div>
       </div>
       <div class="grid-2" style="margin-bottom:10px;">
         ${methodHtml}
@@ -4510,8 +4573,29 @@
         </table>
       </div>
       ${rows.length > 150 ? `<p style="font-size:11px; color:var(--muted); margin-top:6px;">※ 화면에는 최신 150건까지 표시되며, 전체 ${rows.length}건은 [🧾 세무신고용 장부(엑셀)]로 모두 확인하실 수 있습니다.</p>` : ""}
+      <div id="unpaidLedgerBox" style="margin-top:20px; padding-top:16px; border-top:2px solid #f0d7dc;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <h4 style="color:#a51d3d; margin:0;">🔴 미수금 전용 리스트 (${unpaidCustCount}명 · 총 ${totalUnpaidBalance.toLocaleString()}원)</h4>
+          <button type="button" class="btn btn-sm btn-outline" onclick="jumpToUnpaidFilter()">차트에서 모아보기</button>
+        </div>
+        <div class="sales-table-wrap" style="max-height:320px;">
+          <table class="sales-table">
+            <thead><tr><th>고객명 (클릭 시 차트)</th><th>연락처</th><th>최근 미수일</th><th>남은 미수금</th><th>빠른 처리</th></tr></thead>
+            <tbody>${unpaidLedgerRowsHtml || '<tr><td colspan="5" style="text-align:center; color:var(--muted); padding:18px;">현재 남은 미수금이 없습니다. (0원)</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
     `;
   }
+
+  window.scrollToUnpaidLedger = function () {
+    const el = document.getElementById("unpaidLedgerBox");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    window.jumpToUnpaidFilter();
+  };
 
   window.jumpToUnpaidFilter = function () {
     custFilter = "unpaid";
