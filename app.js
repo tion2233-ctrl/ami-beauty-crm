@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.8.9 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.8.10 핵심 로직
 (function () {
-  const APP_VERSION = "3.8.9";
+  const APP_VERSION = "3.8.10";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -236,7 +236,7 @@
   function calcRealBreakdown(v) {
     const m = cleanMethodName(v.method);
     const amt = Number(v.amount || 0);
-    if (m === "회원권 차감" || m === "선불액 차감" || m === "포인트 차감" || m === "전액할인") {
+    if (v.isUnpaidWriteOff || m === "미수금 정리" || m === "회원권 차감" || m === "선불액 차감" || m === "포인트 차감" || m === "전액할인") {
       return { card: 0, cash: 0, transfer: 0, naverPay: 0, unpaid: 0, realTotal: 0 };
     }
     if (m === "미수금") {
@@ -289,7 +289,9 @@
       packageUsedDelta: Number(v.packageUsedDelta || 0),
       isPrepaidCharge: Boolean(v.isPrepaidCharge),
       isRefund: Boolean(v.isRefund),
-      isUnpaidCollect: Boolean(v.isUnpaidCollect)
+      isUnpaidCollect: Boolean(v.isUnpaidCollect),
+      isUnpaidWriteOff: Boolean(v.isUnpaidWriteOff),
+      writeOffAmount: Number(v.writeOffAmount || 0)
     }));
     const packages = (Array.isArray(c.packages) ? c.packages : []).map((p) => {
       const usedDates = Array.isArray(p.used_dates) ? p.used_dates : [];
@@ -2454,7 +2456,10 @@
           <b>🔴 미수금 ${unpaid.toLocaleString()}원 남음</b>
           <span>다음 방문 시 또는 입금 확인 후 오른쪽 버튼으로 수금 처리하세요.</span>
         </div>
-        <button type="button" class="btn btn-sm btn-debt" onclick="openCollectUnpaidModal(${c.id})">💳 미수금 받기</button>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-debt" onclick="openCollectUnpaidModal(${c.id})">💳 미수금 받기</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="openWriteOffUnpaidModal(${c.id})">✕ 정리/삭제</button>
+        </div>
       </div>` : ""}
 
       ${dateTabsHtml}
@@ -3059,6 +3064,9 @@
       if (target.isUnpaidCollect && Number(target.amount || 0) > 0) {
         c.unpaid = Number(c.unpaid || 0) + Number(target.amount || 0);
       }
+      if (target.isUnpaidWriteOff && Number(target.writeOffAmount || 0) > 0) {
+        c.unpaid = Number(c.unpaid || 0) + Number(target.writeOffAmount || 0);
+      }
     }
     c.visits = (c.visits || []).filter((v) => v.id !== vid);
     recalcLastVisitDate(c);
@@ -3151,6 +3159,84 @@
       memo
     });
     recalcLastVisitDate(c);
+    saveState();
+    closeEditModal();
+    renderCalendar();
+    renderCustomerList();
+    renderCustomerDetail();
+    if (loginRole === "admin") renderSalesAndFollowup();
+  };
+
+  window.openWriteOffUnpaidModal = function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const curUnpaid = Number(c.unpaid || 0);
+    if (curUnpaid <= 0) {
+      alert("정리할 미수금이 없습니다.");
+      return;
+    }
+    document.getElementById("editModalBody").innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h3>✕ 미수금 정리 / 삭제 (${escapeHtml(c.name)} 님)</h3>
+        <button type="button" class="btn btn-sm btn-outline" onclick="closeEditModal()">닫기</button>
+      </div>
+      <div style="background:#fff8eb; border:1px solid #ead1a1; border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:12px; color:#6b4c14; line-height:1.6;">
+        현재 남은 미수금: <b style="color:#b52b4f; font-size:15px;">${curUnpaid.toLocaleString()}원</b><br />
+        ※ 실제 매출에는 <b>0원</b>으로 처리되며, 미수금 잔액에서만 깔끔하게 지워집니다.
+      </div>
+      <div class="field">
+        <label>정리할 미수금 (원)</label>
+        <input type="text" inputmode="numeric" class="amt-input" id="woAmount" value="${formatMoney(curUnpaid)}" oninput="formatMoneyInput(this)" />
+      </div>
+      <div class="field">
+        <label>정리 사유 (선택 버튼 또는 직접 입력)</label>
+        <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:6px;">
+          <button type="button" class="quick-treat-chip" onclick="document.getElementById('woReason').value='중도 미방문 종결'">중도 미방문 종결</button>
+          <button type="button" class="quick-treat-chip" onclick="document.getElementById('woReason').value='미수금 취소·조정'">미수금 취소·조정</button>
+          <button type="button" class="quick-treat-chip" onclick="document.getElementById('woReason').value='이전 데이터 정리'">이전 데이터 정리</button>
+        </div>
+        <input type="text" id="woReason" value="중도 미방문 종결" placeholder="예: 1회만 진행 후 미방문" />
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button type="button" class="btn btn-outline" onclick="closeEditModal()">취소</button>
+        <button type="button" class="btn btn-danger" onclick="saveWriteOffUnpaid(${c.id})">매출 0원으로 미수금 정리</button>
+      </div>
+    `;
+    document.getElementById("editModal").classList.add("open");
+  };
+
+  window.saveWriteOffUnpaid = function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const prevUnpaid = Number(c.unpaid || 0);
+    const offAmt = parseMoney(document.getElementById("woAmount").value);
+    if (offAmt <= 0) {
+      alert("정리할 금액을 1원 이상 입력해 주세요.");
+      return;
+    }
+    if (offAmt > prevUnpaid) {
+      alert(`남은 미수금(${prevUnpaid.toLocaleString()}원)보다 크게 정리할 수 없습니다.`);
+      return;
+    }
+    const reason = (document.getElementById("woReason").value || "").trim() || "중도 미방문 종결";
+    c.unpaid = Math.max(0, prevUnpaid - offAmt);
+    c.visits = c.visits || [];
+    c.visits.unshift({
+      id: Date.now(),
+      date: todayISO(0),
+      name: `미수금 정리 (${reason})`,
+      amount: 0,
+      method: "미수금 정리",
+      cardAmount: 0,
+      cashAmount: 0,
+      transferAmount: 0,
+      naverPayAmount: 0,
+      unpaidAmount: 0,
+      isUnpaidWriteOff: true,
+      writeOffAmount: offAmt,
+      staff: "조서윤 대표원장",
+      memo: `미수 정리 ${offAmt.toLocaleString()}원 (실매출 0원)`
+    });
     saveState();
     closeEditModal();
     renderCalendar();
@@ -4518,6 +4604,7 @@
             <div style="display:flex; gap:4px; align-items:center;">
               ${smsHref ? `<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="${smsHref}">💬 문자</a>` : ""}
               <button type="button" class="btn btn-sm btn-debt" onclick="openCollectUnpaidModal(${u.id})">💳 바로 수금</button>
+              <button type="button" class="btn btn-sm btn-outline" onclick="openWriteOffUnpaidModal(${u.id})">✕ 정리/삭제</button>
             </div>
           </td>
         </tr>`;
