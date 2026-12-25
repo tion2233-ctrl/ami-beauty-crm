@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.8.7 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.8.8 핵심 로직
 (function () {
-  const APP_VERSION = "3.8.7";
+  const APP_VERSION = "3.8.8";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -241,7 +241,7 @@
     }
     if (m === "미수금") {
       const unp = Number(v.unpaidAmount || 0) || amt;
-      return { card: 0, cash: 0, transfer: 0, naverPay: 0, unpaid: unp, realTotal: unp };
+      return { card: 0, cash: 0, transfer: 0, naverPay: 0, unpaid: unp, realTotal: 0 };
     }
     if (m === "카드+현금" || m === "복합결제") {
       const card = Number(v.cardAmount || 0);
@@ -249,8 +249,10 @@
       const transfer = Number(v.transferAmount || 0);
       const naverPay = Number(v.naverPayAmount || 0);
       const unpaid = Number(v.unpaidAmount || 0);
-      const sum = card + cash + transfer + naverPay + unpaid;
-      if (card !== 0 || cash !== 0 || transfer !== 0 || naverPay !== 0 || unpaid !== 0) return { card, cash, transfer, naverPay, unpaid, realTotal: sum };
+      const realSum = card + cash + transfer + naverPay;
+      if (card !== 0 || cash !== 0 || transfer !== 0 || naverPay !== 0 || unpaid !== 0) {
+        return { card, cash, transfer, naverPay, unpaid, realTotal: realSum };
+      }
       return { card: amt, cash: 0, transfer: 0, naverPay: 0, unpaid: 0, realTotal: amt };
     }
     if (m === "현금") return { card: 0, cash: amt, transfer: 0, naverPay: 0, unpaid: 0, realTotal: amt };
@@ -286,7 +288,8 @@
       packageId: v.packageId || null,
       packageUsedDelta: Number(v.packageUsedDelta || 0),
       isPrepaidCharge: Boolean(v.isPrepaidCharge),
-      isRefund: Boolean(v.isRefund)
+      isRefund: Boolean(v.isRefund),
+      isUnpaidCollect: Boolean(v.isUnpaidCollect)
     }));
     const packages = (Array.isArray(c.packages) ? c.packages : []).map((p) => {
       const usedDates = Array.isArray(p.used_dates) ? p.used_dates : [];
@@ -840,6 +843,13 @@
                   ? (prep % 10000 === 0 ? `${prep / 10000}만` : `${(prep / 10000).toFixed(1)}만`)
                   : `${formatMoney(prep)}원`;
                 badges.push(`<span class="cal-b cal-b-prepaid">💳 잔여 ${prepLabel}</span>`);
+              }
+              const unp = Number(cust.unpaid || 0);
+              if (unp > 0) {
+                const unpLabel = unp >= 10000
+                  ? (unp % 10000 === 0 ? `${unp / 10000}만` : `${(unp / 10000).toFixed(1)}만`)
+                  : `${formatMoney(unp)}원`;
+                badges.push(`<span class="cal-b cal-b-debt">🔴 미수 ${unpLabel}</span>`);
               }
             }
 
@@ -2117,11 +2127,13 @@
   };
 
   window.renderCustomerList = function () {
+    const unpaidCustCnt = state.customers.filter((c) => Number(c.unpaid || 0) > 0).length;
     const filters = [
       { k: "all", label: "전체" },
       { k: "member", label: "선불·횟수권" },
       { k: "vip", label: "VIP" },
       { k: "trial", label: "체험단" },
+      { k: "unpaid", label: unpaidCustCnt > 0 ? `미수금 (${unpaidCustCnt})` : "미수금" },
       { k: "recent", label: "최근방문" }
     ];
     const bar = document.getElementById("custFilterBar");
@@ -2147,13 +2159,18 @@
       if (custFilter === "trial") {
         return isTrialCustomer(c);
       }
+      if (custFilter === "unpaid") {
+        return Number(c.unpaid || 0) > 0;
+      }
       if (custFilter === "recent") {
         return Boolean(c.last_visit_date || (c.visits && c.visits.length));
       }
       return true;
     });
 
-    if (custFilter === "recent") {
+    if (custFilter === "unpaid") {
+      filtered = [...filtered].sort((a, b) => Number(b.unpaid || 0) - Number(a.unpaid || 0));
+    } else if (custFilter === "recent") {
       filtered = [...filtered].sort((a, b) => {
         const da = a.last_visit_date || (a.visits[0] && a.visits[0].date) || "";
         const db = b.last_visit_date || (b.visits[0] && b.visits[0].date) || "";
@@ -2169,12 +2186,15 @@
       .map((c) => {
         const rem = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
         const prep = Number(c.prepaid || 0);
+        const unp = Number(c.unpaid || 0);
         const trialBadge = isTrialCustomer(c) ? `<span class="badge b-trial">체험단</span>` : "";
+        const debtBadge = unp > 0 ? `<span class="badge b-debt">미수 ${unp.toLocaleString()}원</span>` : "";
         return `
         <div class="cust-item ${c.id === selectedCustId ? "active" : ""}" onclick="selectCust(${c.id})">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <b>${escapeHtml(c.name)}</b>
             <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+              ${debtBadge}
               ${trialBadge}
               <span class="badge ${c.grade && c.grade !== "기본등급" ? "b-ok" : ""}" style="background:#f3ede5; color:var(--taupe-dark);">${escapeHtml(c.grade || "기본등급")}</span>
             </div>
@@ -2391,6 +2411,15 @@
         <div class="stat-box"><span>포인트 / 미수금</span><b>${points.toLocaleString()}P / ${unpaid.toLocaleString()}</b></div>
       </div>
 
+      ${unpaid > 0 ? `
+      <div class="unpaid-alert-bar">
+        <div>
+          <b>🔴 미수금 ${unpaid.toLocaleString()}원 남음</b>
+          <span>다음 방문 시 또는 입금 확인 후 오른쪽 버튼으로 수금 처리하세요.</span>
+        </div>
+        <button type="button" class="btn btn-sm btn-debt" onclick="openCollectUnpaidModal(${c.id})">💳 미수금 받기</button>
+      </div>` : ""}
+
       ${dateTabsHtml}
 
       <!-- 원장님 큰 메모칸 (1초 자동 저장) -->
@@ -2476,6 +2505,7 @@
               <option value="계좌이체">계좌이체</option>
               <option value="네이버페이">네이버페이</option>
               <option value="카드+현금">카드+현금 (복합결제)</option>
+              <option value="미수금">미수금 (외상)</option>
               <option value="회원권 차감">회원권 차감 (0원)</option>
               <option value="선불액 차감">선불액 차감</option>
             </select>
@@ -2500,9 +2530,10 @@
         <div id="recPrepaidHint" class="prepaid-hint-box" style="display:none;">
           현재 잔여 선불액: <b>${prepaid.toLocaleString()}원</b> (잔액 초과 시 차감 불가)
         </div>
-        <div id="splitPayWrap" class="grid-2" style="display:none; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px;">
+        <div id="splitPayWrap" class="grid-3" style="display:none; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px;">
           <div class="field" style="margin-bottom:0;"><label>카드 결제 금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="recCardAmt" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="formatMoneyInput(this); syncSplitTotal()" /></div>
           <div class="field" style="margin-bottom:0;"><label>현금 결제 금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="recCashAmt" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="formatMoneyInput(this); syncSplitTotal()" /></div>
+          <div class="field" style="margin-bottom:0;"><label>미수금 (외상 · 원)</label><input type="text" inputmode="numeric" class="amt-input" id="recUnpaidAmt" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="formatMoneyInput(this); syncSplitTotal()" /></div>
         </div>
         <div class="field"><label>관리 메모</label><textarea id="recMemo" class="big-memo" rows="3" placeholder="부위·샷수·피부반응 등 자유 메모"></textarea></div>
         <button type="button" class="btn-full" onclick="saveVisitOrPackage(${c.id})">관리 · 결제 기록 저장</button>
@@ -2601,7 +2632,9 @@
   window.syncSplitTotal = function () {
     const ca = parseMoney(document.getElementById("recCardAmt").value);
     const ch = parseMoney(document.getElementById("recCashAmt").value);
-    document.getElementById("recAmount").value = formatMoney(ca + ch);
+    const unpEl = document.getElementById("recUnpaidAmt");
+    const unp = unpEl ? parseMoney(unpEl.value) : 0;
+    document.getElementById("recAmount").value = formatMoney(ca + ch + unp);
   };
 
   window.toggleMenuPicker = function () {
@@ -2797,7 +2830,11 @@
     const method = document.getElementById("recMethod").value;
     const cardAmount = method === "카드+현금" ? parseMoney(document.getElementById("recCardAmt").value) : 0;
     const cashAmount = method === "카드+현금" ? parseMoney(document.getElementById("recCashAmt").value) : 0;
-    const amount = method === "카드+현금" ? (cardAmount + cashAmount) : parseMoney(document.getElementById("recAmount").value);
+    const splitUnpaidEl = document.getElementById("recUnpaidAmt");
+    const splitUnpaidAmt = method === "카드+현금" && splitUnpaidEl ? parseMoney(splitUnpaidEl.value) : 0;
+    const rawAmount = parseMoney(document.getElementById("recAmount").value);
+    const unpaidAmount = method === "미수금" ? rawAmount : splitUnpaidAmt;
+    const amount = method === "카드+현금" ? (cardAmount + cashAmount + unpaidAmount) : rawAmount;
     const type = document.getElementById("recType").value;
     const totalSes = Math.max(1, Number(document.getElementById("recTotalSes").value || 1));
     const useFirstNow = Boolean(document.getElementById("recUseFirstNow") && document.getElementById("recUseFirstNow").checked);
@@ -2864,6 +2901,9 @@
     if (method === "선불액 차감" && amount > 0) {
       c.prepaid = Math.max(0, Number(c.prepaid || 0) - amount);
     }
+    if (unpaidAmount > 0) {
+      c.unpaid = Number(c.unpaid || 0) + unpaidAmount;
+    }
 
     if (type === "package") {
       const newPkgId = Date.now();
@@ -2880,6 +2920,7 @@
         cashAmount,
         transferAmount: 0,
         naverPayAmount: 0,
+        unpaidAmount,
         staff,
         memo,
         packageId: useFirstNow ? newPkgId : null,
@@ -2896,6 +2937,7 @@
         cashAmount,
         transferAmount: 0,
         naverPayAmount: 0,
+        unpaidAmount,
         staff,
         memo
       });
@@ -2903,6 +2945,7 @@
 
     recalcLastVisitDate(c);
     saveState();
+    renderCalendar();
     renderCustomerList();
     renderCustomerDetail();
   };
@@ -2950,7 +2993,7 @@
   };
 
   window.deleteVisit = function (cid, vid) {
-    if (!confirm("이 방문/결제 기록을 삭제할까요?\n(회원권 차감·선불액 차감 기록이면 횟수/잔액이 자동 복구됩니다)")) return;
+    if (!confirm("이 방문/결제 기록을 삭제할까요?\n(회원권 차감·선불액 차감·미수금 기록이면 횟수/잔액이 자동 복구됩니다)")) return;
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
     const target = (c.visits || []).find((v) => v.id === vid);
@@ -2972,12 +3015,111 @@
       if (target.isPrepaidCharge && Number(target.amount || 0) > 0) {
         c.prepaid = Math.max(0, Number(c.prepaid || 0) - Number(target.amount || 0));
       }
+      const unpDelta = Number(target.unpaidAmount || 0) || (cleanMethodName(target.method) === "미수금" ? Number(target.amount || 0) : 0);
+      if (unpDelta > 0) {
+        c.unpaid = Math.max(0, Number(c.unpaid || 0) - unpDelta);
+      }
+      if (target.isUnpaidCollect && Number(target.amount || 0) > 0) {
+        c.unpaid = Number(c.unpaid || 0) + Number(target.amount || 0);
+      }
     }
     c.visits = (c.visits || []).filter((v) => v.id !== vid);
     recalcLastVisitDate(c);
     saveState();
+    renderCalendar();
     renderCustomerList();
     renderCustomerDetail();
+  };
+
+  window.openCollectUnpaidModal = function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const curUnpaid = Number(c.unpaid || 0);
+    if (curUnpaid <= 0) {
+      alert("현재 남은 미수금이 없습니다.");
+      return;
+    }
+    document.getElementById("editModalBody").innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h3>💳 미수금 수금 처리 (${escapeHtml(c.name)} 님)</h3>
+        <button type="button" class="btn btn-sm btn-outline" onclick="closeEditModal()">닫기</button>
+      </div>
+      <div style="background:#fff3f5; border:1px solid #f0b6c3; border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:13px;">
+        현재 남은 미수금: <b style="color:#b52b4f; font-size:15px;">${curUnpaid.toLocaleString()}원</b>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>수금 날짜 (매출 반영일)</label><input type="date" id="colDate" value="${todayISO(0)}" /></div>
+        <div class="field"><label>받은 금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="colAmount" value="${formatMoney(curUnpaid)}" oninput="formatMoneyInput(this)" /></div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>수금 결제수단</label>
+          <select id="colMethod">
+            <option value="카드">카드</option>
+            <option value="현금">현금</option>
+            <option value="계좌이체">계좌이체</option>
+            <option value="네이버페이">네이버페이</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>담당 원장</label>
+          <select id="colStaff">
+            <option value="조서윤 대표원장">조서윤 대표원장</option>
+            <option value="강다영 부원장">강다영 부원장</option>
+          </select>
+        </div>
+      </div>
+      <div class="field"><label>메모 (선택)</label><input type="text" id="colMemo" placeholder="예: 잔금 입금 확인" /></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button type="button" class="btn btn-outline" onclick="closeEditModal()">취소</button>
+        <button type="button" class="btn btn-debt" onclick="saveCollectUnpaid(${c.id})">수금 완료 및 매출 기록</button>
+      </div>
+    `;
+    document.getElementById("editModal").classList.add("open");
+  };
+
+  window.saveCollectUnpaid = function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const prevUnpaid = Number(c.unpaid || 0);
+    const collectAmt = parseMoney(document.getElementById("colAmount").value);
+    if (collectAmt <= 0) {
+      alert("받은 금액을 1원 이상 입력해 주세요.");
+      return;
+    }
+    if (collectAmt > prevUnpaid) {
+      alert(`남은 미수금(${prevUnpaid.toLocaleString()}원)보다 크게 수금할 수 없습니다.`);
+      return;
+    }
+    const date = document.getElementById("colDate").value || todayISO(0);
+    const method = document.getElementById("colMethod").value;
+    const staff = document.getElementById("colStaff").value;
+    const memo = document.getElementById("colMemo").value.trim();
+
+    c.unpaid = Math.max(0, prevUnpaid - collectAmt);
+    c.visits = c.visits || [];
+    c.visits.unshift({
+      id: Date.now(),
+      date,
+      name: c.unpaid === 0 ? "미수금 완납 수금" : `미수금 일부 수금 (잔액 ${c.unpaid.toLocaleString()}원)`,
+      amount: collectAmt,
+      method,
+      cardAmount: method === "카드" ? collectAmt : 0,
+      cashAmount: method === "현금" ? collectAmt : 0,
+      transferAmount: method === "계좌이체" ? collectAmt : 0,
+      naverPayAmount: method === "네이버페이" ? collectAmt : 0,
+      unpaidAmount: 0,
+      isUnpaidCollect: true,
+      staff,
+      memo
+    });
+    recalcLastVisitDate(c);
+    saveState();
+    closeEditModal();
+    renderCalendar();
+    renderCustomerList();
+    renderCustomerDetail();
+    if (loginRole === "admin") renderSalesAndFollowup();
   };
 
   // ================= 7곳 전체 수정 모달 (#editModal) =================
@@ -4308,8 +4450,17 @@
 
     const rangeTitle = salesStartDate || salesEndDate ? `${salesStartDate || "처음"} ~ ${salesEndDate || "오늘"}` : "전체 기간";
     lastSalesMeta = { rangeTitle, periodReal, byMethod };
+    let totalUnpaidBalance = 0;
+    let unpaidCustCount = 0;
+    state.customers.forEach((c) => {
+      const u = Number(c.unpaid || 0);
+      if (u > 0) {
+        totalUnpaidBalance += u;
+        unpaidCustCount += 1;
+      }
+    });
     const methodHtml = Object.entries(byMethod)
-      .map(([k, v]) => `<div class="stat-box"><span>${escapeHtml(k)}</span><b>${v.toLocaleString()}원</b></div>`)
+      .map(([k, v]) => `<div class="stat-box ${k === "미수금" ? "stat-box-debt" : ""}"><span>${k === "미수금" ? "기간 내 신규 미수 (실매출 제외)" : escapeHtml(k)}</span><b>${v.toLocaleString()}원</b></div>`)
       .join("");
     const staffTxt = Object.entries(byStaff)
       .map(([k, info]) => `${escapeHtml(k)} <b>${info.cnt}건 · ${info.amt.toLocaleString()}원</b>`)
@@ -4321,7 +4472,7 @@
         <td><span class="sales-cust-link" onclick="jumpToCustomer(${r.cid})">${escapeHtml(r.custName)}</span></td>
         <td>${escapeHtml(r.name)}</td>
         <td>${r.methodDisplay}</td>
-        <td style="font-weight:700; color:${r.realTotal < 0 ? "#b52b4f" : (r.realTotal > 0 ? "var(--taupe-dark)" : "var(--muted)")};">${r.realTotal !== 0 ? r.realTotal.toLocaleString() + "원" : (r.deductAmt > 0 ? `차감 ${r.deductAmt.toLocaleString()}원` : "0원")}</td>
+        <td style="font-weight:700; color:${r.realTotal < 0 ? "#b52b4f" : (r.realTotal > 0 ? "var(--taupe-dark)" : (r.bd.unpaid > 0 ? "#b52b4f" : "var(--muted)"))};">${r.realTotal !== 0 ? r.realTotal.toLocaleString() + "원" : (r.bd.unpaid > 0 ? `미수 ${r.bd.unpaid.toLocaleString()}원` : (r.deductAmt > 0 ? `차감 ${r.deductAmt.toLocaleString()}원` : "0원"))}</td>
         <td>${escapeHtml(r.staff)}</td>
       </tr>
     `).join("");
@@ -4341,11 +4492,12 @@
         <input type="date" id="salesTo" value="${escapeHtml(salesEndDate)}" />
         <button type="button" class="btn btn-sm" onclick="applySalesDateRange()">조회</button>
       </div>
-      <div class="stat-row-5" style="grid-template-columns: repeat(4, 1fr);">
+      <div class="stat-row-5">
         <div class="stat-box"><span>선택 기간 실매출</span><b>${periodReal.toLocaleString()}원</b></div>
         <div class="stat-box"><span>오늘 실매출 (${today})</span><b>${todayReal.toLocaleString()}원</b></div>
         <div class="stat-box"><span>선불·회원권 사용 (${periodDeductCnt}건)</span><b>${periodDeductAmt.toLocaleString()}원</b></div>
         <div class="stat-box"><span>전체 누적 실매출</span><b>${allReal.toLocaleString()}원</b></div>
+        <div class="stat-box stat-box-debt" style="cursor:pointer;" onclick="jumpToUnpaidFilter()"><span>현재 미수금 잔액 (${unpaidCustCount}명)</span><b>${totalUnpaidBalance.toLocaleString()}원</b></div>
       </div>
       <div class="grid-2" style="margin-bottom:10px;">
         ${methodHtml}
@@ -4360,6 +4512,14 @@
       ${rows.length > 150 ? `<p style="font-size:11px; color:var(--muted); margin-top:6px;">※ 화면에는 최신 150건까지 표시되며, 전체 ${rows.length}건은 [🧾 세무신고용 장부(엑셀)]로 모두 확인하실 수 있습니다.</p>` : ""}
     `;
   }
+
+  window.jumpToUnpaidFilter = function () {
+    custFilter = "unpaid";
+    custPageSize = 30;
+    mobileCustDetailOpen = false;
+    switchView("chart");
+    renderCustomerList();
+  };
 
   // ================= 설정 · 권한별 비밀번호 · 백업 =================
   window.changeRolePins = function () {
