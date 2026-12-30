@@ -688,40 +688,154 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   background: #fff;
 }
 .ios-month-cell {
-  min-height: 62px;
+  min-height: 76px;
   border-right: 1px solid #f2eee8;
   border-bottom: 1px solid #f2eee8;
-  padding: 5px 4px;
+  padding: 4px 2px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   background: #fff;
+  overflow: hidden;
 }
 .ios-month-cell:nth-child(7n) { border-right: none; }
 .ios-month-cell.other-month { opacity: 0.35; }
 .ios-month-cell.selected { background: #fdf5f7; }
 .ios-m-num {
-  width: 26px; height: 26px;
+  width: 22px; height: 22px;
   border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  font-size: 13px; font-weight: 700;
+  font-size: 12px; font-weight: 700;
+  margin-bottom: 1px;
 }
 .ios-month-cell.today .ios-m-num { color: #d23044; border: 1.5px solid #d23044; }
 .ios-month-cell.selected .ios-m-num { background: #8e3140; color: #fff; border-color: #8e3140; }
-.ios-m-dots { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; max-width: 100%; }
-.ios-m-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--pink-border); }
-.ios-m-dot.done { background: #2f855a; }
-.ios-m-dot.naver { background: #1976d2; }
-.ios-m-dot.unpaid { background: #e67e22; }
-.ios-m-dot.personal { background: #9e9a94; }
+.ios-m-pills { width: 100%; display: flex; flex-direction: column; gap: 2px; }
+.ios-m-pill {
+  display: block;
+  width: 100%;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  padding: 1px 3px;
+  border-radius: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  background: #fde8ee;
+  color: #8e3140;
+}
+.ios-m-pill.done { background: #dff2e6; color: #1d6b38; }
+.ios-m-pill.naver { background: #e3f0fd; color: #155aa8; }
+.ios-m-pill.unpaid { background: #ffeedd; color: #9c4a08; }
+.ios-m-pill.personal { background: #eceae7; color: #66615b; }
+.ios-m-more { font-size: 9px; font-weight: 800; color: var(--muted); text-align: center; }
+
 .ios-month-agenda {
   padding: 12px 14px;
   background: #faf8f5;
   border-top: 1px solid var(--line);
 }
 .ios-month-agenda .cal-evt { padding: 8px 10px; font-size: 13px; border-radius: 8px; }
+
+/* 모바일 초슬림 iOS 2줄 헤더 & 3일 주간 타임라인 */
+.ios-top-header {
+  background: #faf8f5;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 12px 8px;
+}
+.ios-top-row1 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.ios-top-title { font-size: 17px; font-weight: 800; color: var(--taupe-dark); letter-spacing: -0.3px; }
+.ios-top-right { display: flex; align-items: center; gap: 6px; }
+.ios-add-circle {
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: #8e3140;
+  color: #fff;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+.ios-top-row2 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+  flex-wrap: wrap;
+}
+.ios-chip-btn {
+  border: 1px solid #d5cdc3;
+  background: #fff;
+  color: var(--taupe-dark);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ios-at-mini {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #fff5cc;
+  color: #6e4e00;
+  border: 1px solid #ead178;
+  cursor: pointer;
+}
+.ios-at-mini.at-ok { background: #e8f6ed; color: #1d6b38; border-color: #a8dab9; }
+
+.ios-w3-head {
+  display: grid;
+  grid-template-columns: 46px repeat(3, 1fr);
+  background: #faf8f5;
+  border-bottom: 1px solid var(--line);
+}
+.ios-w3-head-cell {
+  padding: 7px 3px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--taupe-dark);
+  border-left: 1px solid #f0ece6;
+  cursor: pointer;
+}
+.ios-w3-head-cell.today { color: #d23044; background: #fdf0f3; }
+.ios-w3-row {
+  display: grid;
+  grid-template-columns: 46px repeat(3, 1fr);
+  min-height: 54px;
+  border-bottom: 1px solid #f2eee8;
+}
+.ios-w3-time {
+  padding: 6px 4px 0 0;
+  text-align: right;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  background: #faf8f5;
+}
+.ios-w3-cell {
+  border-left: 1px solid #f2eee8;
+  padding: 2px 3px;
+  min-width: 0;
+  cursor: pointer;
+}
+.ios-w3-cell .cal-evt { padding: 4px 5px; font-size: 10.5px; margin-bottom: 3px; }
+.ios-w3-cell .cal-evt b { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.ios-w3-cell .cal-b { font-size: 9px; padding: 1px 4px; }
 
 .at-preview-box {
   background: #bacee0;
@@ -755,8 +869,13 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
 }
 
 @media (max-width: 768px) {
-  .main-area { padding: 14px 12px 76px; }
+  .main-area { padding: 8px 8px 74px; }
   .page-head h2 { font-size: 19px; }
+  #view-calendar .page-head,
+  #view-calendar #weekRangeLabel,
+  #view-calendar #weekSalesBar,
+  #view-calendar .cal-legend { display: none !important; }
+  #view-calendar .cal-ios-wrap { border-radius: 12px; }
 }
 
 
