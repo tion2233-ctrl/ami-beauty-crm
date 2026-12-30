@@ -477,14 +477,22 @@
 
   // ================= 새 버전 자동 알림 & 탭 복귀 자동 동기화 (v2.8) =================
   window.showUpdateBanner = function (newVer) {
+    if (newVer) window._latestAppVer = newVer;
     const banner = document.getElementById("updateBanner");
     const txt = document.getElementById("updateBannerText");
     if (txt) txt.textContent = `🔄 새 버전(v${newVer || "최신"})이 나왔습니다! 눌러서 바로 적용하세요.`;
     if (banner) banner.classList.remove("hidden");
   };
 
-  window.applyAppUpdate = function () {
-    const nextUrl = `${location.pathname}?v=${encodeURIComponent(APP_VERSION)}&t=${Date.now()}`;
+  window.applyAppUpdate = async function () {
+    try {
+      if (window.caches && caches.keys) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch (e) { /* 캐시 정리 실패 무시 */ }
+    const ver = window._latestAppVer || APP_VERSION;
+    const nextUrl = `${location.pathname}?v=${encodeURIComponent(ver)}&t=${Date.now()}`;
     location.replace(nextUrl);
   };
 
