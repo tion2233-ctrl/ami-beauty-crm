@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>아미뷰티센터 네이버 후기 남기기</title>
+  <meta property="og:title" content="아미뷰티센터 네이버 후기 남기기" />
+  <meta property="og:description" content="클릭하시면 네이버 영수증·방문자 리뷰 작성 화면으로 바로 이동합니다." />
+  <meta property="og:type" content="website" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #F7F4EF;
+      font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+      color: #2C2623;
+    }
+    .card {
+      width: 100%;
+      max-width: 380px;
+      background: #FFFFFF;
+      border: 1px solid #E6DFD5;
+      border-radius: 16px;
+      padding: 32px 24px;
+      text-align: center;
+      box-shadow: 0 6px 24px rgba(44, 38, 35, 0.06);
+    }
+    .brand {
+      font-size: 11px;
+      letter-spacing: 2.5px;
+      color: #8E3140;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-size: 20px;
+      color: #2C2623;
+      margin-bottom: 10px;
+    }
+    p {
+      font-size: 14px;
+      color: #6B625D;
+      line-height: 1.55;
+      margin-bottom: 22px;
+    }
+    .btn {
+      display: inline-block;
+      width: 100%;
+      padding: 14px 18px;
+      background: #8E3140;
+      color: #FFFFFF;
+      text-decoration: none;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+  </style>
+  <script>
+    (function () {
+      var TARGET = "https://m.place.naver.com/my/checkin";
+      var ua = navigator.userAgent || "";
+      if (/KAKAOTALK/i.test(ua)) {
+        location.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(TARGET);
+        setTimeout(function () {
+          var btn = document.getElementById("goBtn");
+          if (btn) btn.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(TARGET);
+        }, 100);
+      } else {
+        location.replace(TARGET);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">AMI BEAUTY CENTER</div>
+    <h1>네이버 리뷰 작성 페이지로 이동 중입니다</h1>
+    <p>잠시 후 영수증·방문자 리뷰 작성 화면이 바로 열립니다.<br>자동으로 열리지 않으면 아래 버튼을 눌러주세요.</p>
+    <a id="goBtn" class="btn" href="https://m.place.naver.com/my/checkin">네이버 후기 바로 쓰기</a>
+  </main>
+</body>
+</html>
