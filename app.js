@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.9.2 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.9.3 핵심 로직
 (function () {
-  const APP_VERSION = "3.9.2";
+  const APP_VERSION = "3.9.3";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -14,8 +14,11 @@
   let calViewMode = window.innerWidth <= 768 ? "month" : "week"; // day | week | month
   let selectedCalDate = todayISO(0);
   let calMonthOffset = 0;
+  let calMonthRange = { start: -2, end: 5 };
+  let calMonthNeedScroll = true;
   let calAtBadgeState = { text: "", ok: false };
   let calSwipeBound = false;
+  let calLongPressBound = false;
   let hideCalendarSales = localStorage.getItem("ami_hide_cal_sales") === "1";
   let loginRole = "staff"; // admin | staff | guest
   let tomorrowSmsMessages = [];
@@ -660,6 +663,7 @@
 
   window.setCalViewMode = function (mode) {
     calViewMode = mode || "week";
+    if (calViewMode === "month") calMonthNeedScroll = true;
     renderCalendar();
   };
 
@@ -668,11 +672,29 @@
     renderCalendar();
   };
 
+  window.openIosDayFromMonth = function (iso) {
+    selectedCalDate = iso || todayISO(0);
+    calViewMode = "day";
+    renderCalendar();
+  };
+
+  window.expandMonthRange = function (deltaStart, deltaEnd) {
+    calMonthRange.start += deltaStart;
+    calMonthRange.end += deltaEnd;
+    calMonthNeedScroll = false;
+    renderCalendar();
+  };
+
   window.shiftWeek = function (dir) {
     const isMob = window.innerWidth <= 768;
     if (calViewMode === "month") {
-      calMonthOffset = dir === 0 ? 0 : calMonthOffset + dir;
-      if (dir === 0) selectedCalDate = todayISO(0);
+      if (dir === 0) {
+        selectedCalDate = todayISO(0);
+        calMonthOffset = 0;
+        calMonthNeedScroll = true;
+      } else {
+        calMonthOffset += dir;
+      }
     } else if (calViewMode === "day") {
       if (dir === 0) {
         selectedCalDate = todayISO(0);
@@ -891,7 +913,7 @@
       </div>`;
   }
 
-  function buildIosTopHeader(titleText) {
+  function buildIosTopHeader(titleText, showBackMonth) {
     const isMob = window.innerWidth <= 768;
     const atBadgeHtml = calAtBadgeState.text
       ? `<button type="button" class="ios-at-mini ${calAtBadgeState.ok ? "at-ok" : ""}" onclick="if(loginRole==='admin') switchView('settings')">${escapeHtml(calAtBadgeState.text)}</button>`
@@ -904,6 +926,9 @@
            ${atBadgeHtml}
          </div>`
       : "";
+    const leftCtrl = showBackMonth
+      ? `<button type="button" class="ios-back-month-btn" onclick="setCalViewMode('month')">‹ ${escapeHtml(titleText)}</button>`
+      : `<span class="ios-top-title" id="iosTopMonthTitle">${titleText}</span>`;
     const rightCtrl = isMob
       ? `<div class="ios-top-right">
            <div class="cal-mode-seg">
@@ -914,6 +939,7 @@
            <button type="button" class="ios-add-circle" onclick="openBookingModal('${selectedCalDate}', 11)" aria-label="예약 추가">+</button>
          </div>`
       : `<div style="display:flex; gap:6px;">
+           ${showBackMonth ? `<button type="button" class="btn btn-sm btn-outline" onclick="setCalViewMode('month')">◀ 월간</button>` : ""}
            <button type="button" class="btn btn-sm btn-outline" onclick="shiftWeek(-1)">◀ 이전</button>
            <button type="button" class="btn btn-sm btn-outline" onclick="shiftWeek(1)">다음 ▶</button>
          </div>`;
@@ -921,7 +947,7 @@
     return `
       <div class="ios-top-header">
         <div class="ios-top-row1">
-          <span class="ios-top-title">${titleText}</span>
+          ${leftCtrl}
           ${rightCtrl}
         </div>
         ${row2}
@@ -937,13 +963,13 @@
     let sy = 0;
     let inStrip = false;
     box.addEventListener("touchstart", (ev) => {
-      if (!ev.touches || !ev.touches.length) return;
+      if (calViewMode === "month" || !ev.touches || !ev.touches.length) return;
       sx = ev.touches[0].clientX;
       sy = ev.touches[0].clientY;
       inStrip = Boolean(ev.target && ev.target.closest && ev.target.closest(".ios-week-strip"));
     }, { passive: true });
     box.addEventListener("touchend", (ev) => {
-      if (!ev.changedTouches || !ev.changedTouches.length) return;
+      if (calViewMode === "month" || !ev.changedTouches || !ev.changedTouches.length) return;
       const dx = ev.changedTouches[0].clientX - sx;
       const dy = ev.changedTouches[0].clientY - sy;
       if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.2) {
@@ -954,10 +980,74 @@
     }, { passive: true });
   }
 
+  function initSlotLongPress() {
+    if (calLongPressBound) return;
+    const box = document.getElementById("calIosContainer");
+    if (!box) return;
+    calLongPressBound = true;
+    let timer = null;
+    let activeSlot = null;
+    let sx = 0;
+    let sy = 0;
+
+    const cancelPress = () => {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (activeSlot) { activeSlot.classList.remove("pressing"); activeSlot = null; }
+    };
+
+    const startPress = (target, cx, cy) => {
+      cancelPress();
+      if (!target || !target.closest) return;
+      if (target.closest(".cal-evt")) return;
+      const slot = target.closest(".ios-hour-slot, .ios-w3-cell");
+      if (!slot) return;
+      const sDate = slot.getAttribute("data-slot-date");
+      const sHour = Number(slot.getAttribute("data-slot-hour"));
+      if (!sDate || !Number.isFinite(sHour)) return;
+      activeSlot = slot;
+      sx = cx;
+      sy = cy;
+      slot.classList.add("pressing");
+      timer = setTimeout(() => {
+        const d = sDate;
+        const h = sHour;
+        cancelPress();
+        if (navigator.vibrate) {
+          try { navigator.vibrate(25); } catch (e) { /* 무시 */ }
+        }
+        window.openBookingModal(d, h);
+      }, 450);
+    };
+
+    box.addEventListener("touchstart", (ev) => {
+      if (ev.touches && ev.touches.length === 1) {
+        startPress(ev.target, ev.touches[0].clientX, ev.touches[0].clientY);
+      }
+    }, { passive: true });
+    box.addEventListener("touchmove", (ev) => {
+      if (!timer || !ev.touches || !ev.touches.length) return;
+      const dx = ev.touches[0].clientX - sx;
+      const dy = ev.touches[0].clientY - sy;
+      if (Math.hypot(dx, dy) > 10) cancelPress();
+    }, { passive: true });
+    box.addEventListener("touchend", cancelPress, { passive: true });
+    box.addEventListener("touchcancel", cancelPress, { passive: true });
+
+    box.addEventListener("mousedown", (ev) => {
+      if (ev.button === 0) startPress(ev.target, ev.clientX, ev.clientY);
+    });
+    box.addEventListener("mousemove", (ev) => {
+      if (!timer) return;
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 10) cancelPress();
+    });
+    box.addEventListener("mouseup", cancelPress);
+    box.addEventListener("mouseleave", cancelPress);
+  }
+
   function renderIosDayCalendar(today, nowHM) {
     const stripDays = getWeekDatesAround(selectedCalDate);
     const selDt = parseLocalISO(selectedCalDate);
-    const monthTitle = `${selDt.getFullYear()}년 ${selDt.getMonth() + 1}월`;
+    const backLabel = `${selDt.getMonth() + 1}월`;
     const stats = collectCalendarSalesStats(stripDays, today);
     const evtDates = new Set(icloudEvents.map((e) => e.date));
 
@@ -1009,16 +1099,16 @@
         <div class="ios-hour-row">
           ${nowLine}
           <div class="ios-hour-label">${hLabel}</div>
-          <div class="ios-hour-slot" onclick="if(event.target===this) openBookingModal('${selectedCalDate}', ${h})">${icHtml}${locHtml}</div>
+          <div class="ios-hour-slot" data-slot-date="${selectedCalDate}" data-slot-hour="${h}">${icHtml}${locHtml}</div>
         </div>`;
     }
 
     return `
-      ${buildIosTopHeader(monthTitle)}
+      ${buildIosTopHeader(backLabel, true)}
       <div class="ios-week-strip">${stripHtml}</div>
       <div class="ios-day-summary">
         <span>${formatKoreanDate(selectedCalDate)} · 예약 ${timedCount}건</span>
-        ${salesTxt}
+        ${salesTxt || '<span class="ios-longpress-hint">💡 시간을 꾹~ 누르면 바로 예약/메모</span>'}
       </div>
       ${allDayHtml}
       <div class="ios-timeline">${rowsHtml}</div>
@@ -1036,7 +1126,7 @@
     const stats = collectCalendarSalesStats(cols, today);
     const titleText = `${base.getFullYear()}년 ${base.getMonth() + 1}월`;
     const headHtml = cols.map((c) => `
-      <div class="ios-w3-head-cell ${c.iso === today ? "today" : ""}" onclick="selectCalDay('${c.iso}')">${c.label}</div>
+      <div class="ios-w3-head-cell ${c.iso === today ? "today" : ""}" onclick="openIosDayFromMonth('${c.iso}')">${c.label}</div>
     `).join("");
 
     let bodyHtml = "";
@@ -1045,13 +1135,13 @@
       const cells = cols.map((c) => {
         const list = icloudEvents.filter((e) => !e.allDay && e.date === c.iso && Number(e.hour) === h);
         const cards = list.map((e) => buildEventCardHtml(e, today, nowHM, stats.dailyCustPay)).join("");
-        return `<div class="ios-w3-cell" onclick="if(event.target===this) openBookingModal('${c.iso}', ${h})">${cards}</div>`;
+        return `<div class="ios-w3-cell" data-slot-date="${c.iso}" data-slot-hour="${h}">${cards}</div>`;
       }).join("");
       bodyHtml += `<div class="ios-w3-row"><div class="ios-w3-time">${hShort}</div>${cells}</div>`;
     }
 
     return `
-      ${buildIosTopHeader(titleText)}
+      ${buildIosTopHeader(titleText, false)}
       <div class="ios-w3-head"><div></div>${headHtml}</div>
       <div>${bodyHtml}</div>
     `;
@@ -1059,61 +1149,99 @@
 
   function renderIosMonthCalendar(today, nowHM) {
     const now = new Date();
-    const first = new Date(now.getFullYear(), now.getMonth() + calMonthOffset, 1);
-    const year = first.getFullYear();
-    const month = first.getMonth();
-    const startSun = new Date(year, month, 1 - first.getDay());
-
-    const cellDates = [];
-    for (let i = 0; i < 42; i++) {
-      const d = new Date(startSun.getFullYear(), startSun.getMonth(), startSun.getDate() + i);
-      cellDates.push({ iso: formatLocalDate(d), dayNum: d.getDate(), inMonth: d.getMonth() === month });
-    }
-    const stats = collectCalendarSalesStats(cellDates, today);
+    const curYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
     const byDate = {};
+    const allDatesForStats = [];
     icloudEvents.forEach((e) => {
       if (!byDate[e.date]) byDate[e.date] = [];
       byDate[e.date].push(e);
     });
 
-    const cellsHtml = cellDates.map((c) => {
-      const list = (byDate[c.iso] || []).slice().sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
-      const pills = list.slice(0, 3).map((e) => {
-        const meta = getEventVisualMeta(e, today, nowHM, stats.dailyCustPay);
-        const shortName = guessNameFromTitle(e.title) || String(e.title || "").slice(0, 4);
-        return `<span class="ios-m-pill ${meta.statusType}">${escapeHtml(shortName)}</span>`;
-      }).join("");
-      const moreHtml = list.length > 3 ? `<span class="ios-m-more">+${list.length - 3}</span>` : "";
-      const cls = [
-        "ios-month-cell",
-        c.inMonth ? "" : "other-month",
-        c.iso === today ? "today" : "",
-        c.iso === selectedCalDate ? "selected" : ""
-      ].filter(Boolean).join(" ");
+    const monthsData = [];
+    for (let off = calMonthRange.start; off <= calMonthRange.end; off++) {
+      const first = new Date(now.getFullYear(), now.getMonth() + off, 1);
+      const y = first.getFullYear();
+      const m = first.getMonth();
+      const ym = `${y}-${String(m + 1).padStart(2, "0")}`;
+      const daysInMonth = new Date(y, m + 1, 0).getDate();
+      const leadingEmpty = first.getDay();
+      for (let d = 1; d <= daysInMonth; d++) {
+        allDatesForStats.push({ iso: `${ym}-${String(d).padStart(2, "0")}` });
+      }
+      monthsData.push({ y, m, ym, daysInMonth, leadingEmpty });
+    }
+    const stats = collectCalendarSalesStats(allDatesForStats, today);
+
+    const blocksHtml = monthsData.map((md) => {
+      let cells = "";
+      for (let i = 0; i < md.leadingEmpty; i++) {
+        cells += `<div class="ios-month-cell other-month"></div>`;
+      }
+      for (let d = 1; d <= md.daysInMonth; d++) {
+        const iso = `${md.ym}-${String(d).padStart(2, "0")}`;
+        const list = (byDate[iso] || []).slice().sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
+        const pills = list.slice(0, 3).map((e) => {
+          const meta = getEventVisualMeta(e, today, nowHM, stats.dailyCustPay);
+          const shortName = guessNameFromTitle(e.title) || String(e.title || "").slice(0, 4);
+          return `<span class="ios-m-pill ${meta.statusType}">${escapeHtml(shortName)}</span>`;
+        }).join("");
+        const moreHtml = list.length > 3 ? `<span class="ios-m-more">+${list.length - 3}</span>` : "";
+        const cls = [
+          "ios-month-cell",
+          iso === today ? "today" : "",
+          iso === selectedCalDate ? "selected" : ""
+        ].filter(Boolean).join(" ");
+        cells += `
+          <div class="${cls}" data-cal-date="${iso}" onclick="openIosDayFromMonth('${iso}')">
+            <span class="ios-m-num">${d}</span>
+            <div class="ios-m-pills">${pills}${moreHtml}</div>
+          </div>`;
+      }
+      const rem = (md.leadingEmpty + md.daysInMonth) % 7;
+      if (rem > 0) {
+        for (let i = 0; i < 7 - rem; i++) cells += `<div class="ios-month-cell other-month"></div>`;
+      }
+      const isCur = md.ym === curYm;
       return `
-        <div class="${cls}" onclick="selectCalDay('${c.iso}')">
-          <span class="ios-m-num">${c.dayNum}</span>
-          <div class="ios-m-pills">${pills}${moreHtml}</div>
-        </div>`;
+        <div class="ios-m-banner ${isCur ? "cur-month" : ""}" data-month-anchor="${md.ym}" data-month-label="${md.y}년 ${md.m + 1}월">${md.y}년 ${md.m + 1}월</div>
+        <div class="ios-month-grid">${cells}</div>`;
     }).join("");
 
-    const selList = (byDate[selectedCalDate] || []).slice().sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
-    const agendaHtml = selList.map((e) => buildEventCardHtml(e, today, nowHM, stats.dailyCustPay)).join("");
-
+    const initTitle = `${now.getFullYear()}년 ${now.getMonth() + 1}월`;
     return `
-      ${buildIosTopHeader(`${year}년 ${month + 1}월`)}
-      <div class="ios-month-dow"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
-      <div class="ios-month-grid">${cellsHtml}</div>
-      <div class="ios-month-agenda">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
-          <b style="font-size:14px; color:var(--taupe-dark);">${formatKoreanDate(selectedCalDate)} (${selList.length}건)</b>
-          <button type="button" class="btn btn-sm" onclick="openBookingModal('${selectedCalDate}', 11)">+ 이 날 예약 추가</button>
-        </div>
-        <div style="display:grid; gap:6px;">
-          ${agendaHtml || '<p style="font-size:13px; color:var(--muted); text-align:center; padding:12px 0;">이 날 등록된 예약이 없습니다.</p>'}
-        </div>
+      ${buildIosTopHeader(initTitle, false)}
+      <div class="ios-month-dow ios-month-dow-sticky"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+      <div class="ios-month-scroll" id="iosMonthScroll">
+        <div class="ios-m-more-bar"><button type="button" class="btn btn-sm btn-outline" onclick="expandMonthRange(-3, 0)">▲ 이전 3개월 더 보기</button></div>
+        ${blocksHtml}
+        <div class="ios-m-more-bar"><button type="button" class="btn btn-sm btn-outline" onclick="expandMonthRange(0, 3)">▼ 다음 3개월 더 보기</button></div>
       </div>
     `;
+  }
+
+  function setupMonthScrollObserver() {
+    const scroller = document.getElementById("iosMonthScroll");
+    if (!scroller) return;
+    if (calMonthNeedScroll) {
+      calMonthNeedScroll = false;
+      const now = new Date();
+      const targetYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      const anchor = scroller.querySelector(`[data-month-anchor="${targetYm}"]`);
+      if (anchor) anchor.scrollIntoView({ block: "start" });
+    }
+    scroller.addEventListener("scroll", () => {
+      const titleEl = document.getElementById("iosTopMonthTitle");
+      if (!titleEl) return;
+      const topY = scroller.getBoundingClientRect().top + 40;
+      const banners = scroller.querySelectorAll(".ios-m-banner");
+      let activeLabel = "";
+      banners.forEach((b) => {
+        if (b.getBoundingClientRect().top <= topY) {
+          activeLabel = b.getAttribute("data-month-label") || "";
+        }
+      });
+      if (activeLabel) titleEl.textContent = activeLabel;
+    }, { passive: true });
   }
 
   function renderCalendar() {
@@ -1160,9 +1288,14 @@
       if (iosWrap) {
         iosWrap.classList.remove("hidden");
         if (calViewMode === "day") iosWrap.innerHTML = renderIosDayCalendar(today, nowHM);
-        else if (calViewMode === "month") iosWrap.innerHTML = renderIosMonthCalendar(today, nowHM);
-        else iosWrap.innerHTML = renderIosMobileWeek3(today, nowHM);
+        else if (calViewMode === "month") {
+          iosWrap.innerHTML = renderIosMonthCalendar(today, nowHM);
+          setupMonthScrollObserver();
+        } else {
+          iosWrap.innerHTML = renderIosMobileWeek3(today, nowHM);
+        }
         initCalendarSwipe();
+        initSlotLongPress();
       }
       return;
     }

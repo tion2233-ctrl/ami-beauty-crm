@@ -868,6 +868,68 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   background: #fafafa;
 }
 
+/* v3.9.3: 세로 연속 스크롤 월간 달력 + 뒤로가기 버튼 + 꾹 누르기 하이라이트 */
+.ios-top-header {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: #faf8f5;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 12px 8px;
+}
+.ios-back-month-btn {
+  border: none;
+  background: transparent;
+  color: #8e3140;
+  font-size: 16px;
+  font-weight: 800;
+  padding: 2px 6px 2px 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.ios-month-dow-sticky {
+  position: sticky;
+  top: 84px;
+  z-index: 5;
+}
+.ios-month-scroll {
+  max-height: calc(100vh - 185px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: #fff;
+}
+.ios-m-banner {
+  padding: 12px 12px 6px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--taupe-dark);
+  background: #fff;
+  border-top: 1px solid #f0ece6;
+}
+.ios-m-banner.cur-month { color: #d23044; }
+.ios-m-more-bar {
+  text-align: center;
+  padding: 10px;
+  background: #faf8f5;
+  border-top: 1px solid #f0ece6;
+  border-bottom: 1px solid #f0ece6;
+}
+.ios-hour-slot, .ios-w3-cell {
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 0.18s ease;
+}
+.ios-hour-slot.pressing, .ios-w3-cell.pressing {
+  background: #fbeaf0 !important;
+}
+.ios-longpress-hint {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
 @media (max-width: 768px) {
   .main-area { padding: 8px 8px 74px; }
   .page-head h2 { font-size: 19px; }
@@ -876,6 +938,7 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   #view-calendar #weekSalesBar,
   #view-calendar .cal-legend { display: none !important; }
   #view-calendar .cal-ios-wrap { border-radius: 12px; }
+  .ios-month-cell { min-height: 82px; }
 }
 
 
