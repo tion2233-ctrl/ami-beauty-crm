@@ -1255,11 +1255,9 @@
 
     if (calMonthNeedScroll) {
       calMonthNeedScroll = false;
+      alignToCurMonth();
       requestAnimationFrame(() => {
-        alignToCurMonth();
-        setTimeout(() => {
-          if (calMonthSavedScrollTop === 0) alignToCurMonth();
-        }, 60);
+        if (!calMonthSavedScrollTop) alignToCurMonth();
       });
     } else if (calMonthSavedScrollTop !== null) {
       scroller.scrollTop = calMonthSavedScrollTop;
