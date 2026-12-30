@@ -1174,21 +1174,25 @@
     const stats = collectCalendarSalesStats(allDatesForStats, today);
 
     const blocksHtml = monthsData.map((md) => {
+      const weeks = Math.ceil((md.leadingEmpty + md.daysInMonth) / 7);
+      const maxPills = weeks <= 5 ? 4 : 3;
       let cells = "";
       for (let i = 0; i < md.leadingEmpty; i++) {
         cells += `<div class="ios-month-cell other-month"></div>`;
       }
       for (let d = 1; d <= md.daysInMonth; d++) {
         const iso = `${md.ym}-${String(d).padStart(2, "0")}`;
+        const dow = (md.leadingEmpty + d - 1) % 7;
         const list = (byDate[iso] || []).slice().sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
-        const pills = list.slice(0, 3).map((e) => {
+        const pills = list.slice(0, maxPills).map((e) => {
           const meta = getEventVisualMeta(e, today, nowHM, stats.dailyCustPay);
           const shortName = guessNameFromTitle(e.title) || String(e.title || "").slice(0, 4);
           return `<span class="ios-m-pill ${meta.statusType}">${escapeHtml(shortName)}</span>`;
         }).join("");
-        const moreHtml = list.length > 3 ? `<span class="ios-m-more">+${list.length - 3}</span>` : "";
+        const moreHtml = list.length > maxPills ? `<span class="ios-m-more">+${list.length - maxPills}</span>` : "";
         const cls = [
           "ios-month-cell",
+          dow === 0 ? "sun" : (dow === 6 ? "sat" : ""),
           iso === today ? "today" : "",
           iso === selectedCalDate ? "selected" : ""
         ].filter(Boolean).join(" ");
@@ -1205,7 +1209,7 @@
       const isCur = md.ym === curYm;
       return `
         <div class="ios-m-banner ${isCur ? "cur-month" : ""}" data-month-anchor="${md.ym}" data-month-label="${md.y}년 ${md.m + 1}월">${md.y}년 ${md.m + 1}월</div>
-        <div class="ios-month-grid">${cells}</div>`;
+        <div class="ios-month-grid" data-weeks="${weeks}">${cells}</div>`;
     }).join("");
 
     const initTitle = `${now.getFullYear()}년 ${now.getMonth() + 1}월`;
@@ -1222,7 +1226,7 @@
 
   function setupMonthScrollObserver() {
     const scroller = document.getElementById("iosMonthScroll");
-    if (!scroller) return;
+    if (!scroller || scroller.clientHeight === 0) return;
     const syncTitle = () => {
       const titleEl = document.getElementById("iosTopMonthTitle");
       if (!titleEl) return;
@@ -1238,18 +1242,25 @@
       if (activeLabel) titleEl.textContent = activeLabel;
     };
 
-    if (calMonthNeedScroll) {
-      calMonthNeedScroll = false;
+    const alignToCurMonth = () => {
       const now = new Date();
       const targetYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
       const anchor = scroller.querySelector(`[data-month-anchor="${targetYm}"]`);
       if (anchor) {
-        requestAnimationFrame(() => {
-          scroller.scrollTop = Math.max(0, anchor.offsetTop - scroller.offsetTop);
-          calMonthSavedScrollTop = scroller.scrollTop;
-          syncTitle();
-        });
+        scroller.scrollTop = Math.max(0, anchor.offsetTop);
+        calMonthSavedScrollTop = scroller.scrollTop;
+        syncTitle();
       }
+    };
+
+    if (calMonthNeedScroll) {
+      calMonthNeedScroll = false;
+      requestAnimationFrame(() => {
+        alignToCurMonth();
+        setTimeout(() => {
+          if (calMonthSavedScrollTop === 0) alignToCurMonth();
+        }, 60);
+      });
     } else if (calMonthSavedScrollTop !== null) {
       scroller.scrollTop = calMonthSavedScrollTop;
       syncTitle();
