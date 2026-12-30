@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.9.0" />
+  <link rel="stylesheet" href="app.css?v=3.9.1" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -47,7 +47,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.9.0</span>
+            <span>CLOUD EDITION v3.9.1</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -65,20 +65,28 @@
     </aside>
 
     <main class="main-area">
-      <!-- 1. 주간 예약 캘린더 (오늘의 손님 박스 제거) -->
+      <!-- 1. 예약 캘린더 (PC 주간 + 모바일 아이폰 iCloud 스타일 일간·월간) -->
       <section id="view-calendar" class="tab-view active">
         <div class="page-head">
           <div>
-            <h2>주간 예약 캘린더</h2>
-            <div id="icloudSyncBadge" class="sync-badge">iCloud 직장 캘린더 확인 중...</div>
+            <h2>예약 캘린더</h2>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <div id="icloudSyncBadge" class="sync-badge">iCloud 직장 캘린더 확인 중...</div>
+              <span id="calAlimtalkBadge" class="sync-badge cal-at-badge hidden" onclick="if(loginRole==='admin') switchView('settings')"></span>
+            </div>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-outline" onclick="shiftWeek(-1)">◀ 이전 주</button>
-            <button class="btn btn-outline" onclick="shiftWeek(0)">오늘</button>
-            <button class="btn btn-outline" onclick="shiftWeek(1)">다음 주 ▶</button>
-            <button class="btn btn-outline" onclick="syncICloudEvents(true)">🔄 새로고침</button>
-            <button class="btn btn-outline" onclick="openTomorrowSmsModal()">📩 내일 예약 문자</button>
-            <button class="btn" onclick="openBookingModal()">+ iCloud 예약 추가</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <div class="cal-mode-seg" role="group" aria-label="달력 보기 전환">
+              <button type="button" class="cal-seg-btn" data-mode="month" onclick="setCalViewMode('month')">월간</button>
+              <button type="button" class="cal-seg-btn" data-mode="week" onclick="setCalViewMode('week')">주간</button>
+              <button type="button" class="cal-seg-btn" data-mode="day" onclick="setCalViewMode('day')">일간</button>
+            </div>
+            <button class="btn btn-outline btn-sm" onclick="shiftWeek(-1)">◀ 이전</button>
+            <button class="btn btn-outline btn-sm" onclick="shiftWeek(0)">오늘</button>
+            <button class="btn btn-outline btn-sm" onclick="shiftWeek(1)">다음 ▶</button>
+            <button class="btn btn-outline btn-sm" onclick="syncICloudEvents(true)">🔄 새로고침</button>
+            <button class="btn btn-outline btn-sm" onclick="openTomorrowSmsModal()">📩 내일 예약 문자</button>
+            <button class="btn btn-sm" onclick="openBookingModal()">+ iCloud 예약 추가</button>
           </div>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
@@ -92,9 +100,10 @@
           <span class="cal-legend-item"><i class="cal-legend-dot" style="background:#fff6ed; border:1px dashed #e67e22;"></i>미결제(시간경과)</span>
           <span class="cal-legend-item"><i class="cal-legend-dot" style="background:#f0efed; border:1px solid #9e9a94;"></i>개인·휴무</span>
         </div>
-        <div class="cal-wrap">
+        <div id="calWeekWrap" class="cal-wrap">
           <table class="cal-table" id="calTable"></table>
         </div>
+        <div id="calIosContainer" class="cal-ios-wrap hidden"></div>
       </section>
 
       <!-- 2. 전자 시술동의서 (일반 · 플라즈마 · 체험단 3종 탭) -->
@@ -330,6 +339,10 @@
         <div id="bkCustSuggest" class="bk-suggest-list hidden"></div>
         <div id="bkSelectedCustInfo" class="bk-cust-info hidden"></div>
       </div>
+      <div class="field">
+        <label>연락처 (신규 고객 입력 시 차트 자동 등록 · 알림톡용)</label>
+        <input type="tel" id="bkPhone" placeholder="010-0000-0000 (선택)" oninput="formatPhoneInput(this)" />
+      </div>
       <div class="field" style="position:relative;">
         <label>시술/메모 (선택 · 초성/영타 자동완성)</label>
         <input type="text" id="bkTitle" autocomplete="off" placeholder="예: 티리온, ㅌㄹㅇ, xlfldhs, 담당 원장" oninput="onBkTitleInput(this.value)" onfocus="onBkTitleInput(this.value)" />
@@ -402,7 +415,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.9.0"></script>
-  <script src="app.js?v=3.9.0"></script>
+  <script src="menu-data.js?v=3.9.1"></script>
+  <script src="app.js?v=3.9.1"></script>
 </body>
 </html>

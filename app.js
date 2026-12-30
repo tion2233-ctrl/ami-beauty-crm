@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.9.0 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.9.1 핵심 로직
 (function () {
-  const APP_VERSION = "3.9.0";
+  const APP_VERSION = "3.9.1";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -11,6 +11,9 @@
   let icloudEvents = [];
   let icloudMeta = { updatedAt: "", count: 0, error: "" };
   let weekOffset = 0;
+  let calViewMode = window.innerWidth <= 768 ? "day" : "week"; // day | week | month
+  let selectedCalDate = todayISO(0);
+  let calMonthOffset = 0;
   let hideCalendarSales = localStorage.getItem("ami_hide_cal_sales") === "1";
   let loginRole = "staff"; // admin | staff | guest
   let tomorrowSmsMessages = [];
@@ -517,6 +520,11 @@
     }
   }
 
+  function hasValidPhone(p) {
+    const d = String(p || "").replace(/\D/g, "");
+    return (d.length === 10 || d.length === 11) && d.startsWith("01");
+  }
+
   function enterApp() {
     guestMode = false;
     document.getElementById("loginScreen").classList.add("hidden");
@@ -527,6 +535,7 @@
     renderAll();
     syncICloudEvents(false);
     loadCloudState(false);
+    loadCalAlimtalkBadge();
     checkAppVersion();
     if (!versionTimerStarted) {
       versionTimerStarted = true;
@@ -614,7 +623,7 @@
     if (name === "settings") renderSalesAndFollowup();
   };
 
-  // ================= 주간 예약 캘린더 (iCloud 직장 양방향 등록·수정·삭제) =================
+  // ================= 예약 캘린더 (PC 주간 + 모바일 아이폰 iCloud 스타일 일간·월간) =================
   function getWeekDates(offset) {
     const now = new Date();
     const day = now.getDay();
@@ -630,8 +639,48 @@
     return list;
   }
 
+  function getWeekDatesAround(isoStr) {
+    const base = parseLocalISO(isoStr || todayISO(0));
+    const day = base.getDay();
+    const sun = new Date(base.getFullYear(), base.getMonth(), base.getDate() - day);
+    const list = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() + i);
+      list.push({
+        iso: formatLocalDate(d),
+        dayNum: d.getDate(),
+        dowIdx: d.getDay(),
+        dowLabel: ["일", "월", "화", "수", "목", "금", "토"][d.getDay()]
+      });
+    }
+    return list;
+  }
+
+  window.setCalViewMode = function (mode) {
+    calViewMode = mode || "week";
+    renderCalendar();
+  };
+
+  window.selectCalDay = function (iso) {
+    selectedCalDate = iso || todayISO(0);
+    renderCalendar();
+  };
+
   window.shiftWeek = function (dir) {
-    weekOffset = dir === 0 ? 0 : weekOffset + dir;
+    if (calViewMode === "month") {
+      calMonthOffset = dir === 0 ? 0 : calMonthOffset + dir;
+      if (dir === 0) selectedCalDate = todayISO(0);
+    } else if (calViewMode === "day") {
+      if (dir === 0) {
+        selectedCalDate = todayISO(0);
+      } else {
+        const cur = parseLocalISO(selectedCalDate);
+        cur.setDate(cur.getDate() + dir * 7);
+        selectedCalDate = formatLocalDate(cur);
+      }
+    } else {
+      weekOffset = dir === 0 ? 0 : weekOffset + dir;
+    }
     renderCalendar();
   };
 
@@ -739,10 +788,251 @@
     return gName.length < 2;
   }
 
+  function getEventVisualMeta(e, today, nowHM, dailyCustPay) {
+    const isNaver = String(e.id || "").startsWith("ami-naver-") || String(e.title || "").includes("[네이버예약]");
+    const custMap = (dailyCustPay && dailyCustPay[e.date]) || { byId: {}, byName: {} };
+    const cust = matchCustomerForEvent(e, custMap);
+    const isPersonal = isPersonalCalendarEvent(e, cust);
+    const gName = guessNameFromTitle(e.title);
+    const payInfo = (cust && custMap.byId[cust.id]) || custMap.byName[gName];
+    const isPaid = Boolean(payInfo && (payInfo.realTotal > 0 || payInfo.hasPkg));
+    const endHM = e.endTime || e.startTime || "23:59";
+    const isPastEnd = e.date < today || (e.date === today && endHM <= nowHM);
+    const isUnpaid = !isPersonal && !isPaid && isPastEnd;
+    let statusType = "normal";
+    if (isPersonal) statusType = "personal";
+    else if (isPaid) statusType = "done";
+    else if (isUnpaid) statusType = "unpaid";
+    else if (isNaver) statusType = "naver";
+    return { isNaver, cust, isPersonal, payInfo, isPaid, isUnpaid, statusType };
+  }
+
+  function buildEventCardHtml(e, today, nowHM, dailyCustPay) {
+    const meta = getEventVisualMeta(e, today, nowHM, dailyCustPay);
+    const { isNaver, cust, isPersonal, payInfo, isPaid, isUnpaid, statusType } = meta;
+
+    let evtCls = "cal-evt";
+    if (statusType !== "normal") evtCls += ` ${statusType}`;
+
+    const badges = [];
+    if (isNaver) badges.push(`<span class="cal-b cal-b-naver">N 네이버</span>`);
+    if (state.alimtalkSentEvents && state.alimtalkSentEvents[e.id]) {
+      badges.push(`<span class="cal-b cal-b-talk">✓톡발송</span>`);
+    }
+    if (isPaid) {
+      if (!hideCalendarSales && payInfo.realTotal > 0) {
+        badges.push(`<span class="cal-b cal-b-paid">✓ ${formatMoney(payInfo.realTotal)}원</span>`);
+      } else if (payInfo.hasPkg) {
+        badges.push(`<span class="cal-b cal-b-paid">✓ 회원권</span>`);
+      } else {
+        badges.push(`<span class="cal-b cal-b-paid">✓ 결제완료</span>`);
+      }
+    } else if (isUnpaid) {
+      badges.push(`<span class="cal-b cal-b-unpaid">⚠ 미결제</span>`);
+    }
+
+    if (!isPersonal && cust) {
+      const activePkgs = (cust.packages || []).filter((p) => (Number(p.total) || 0) - (Number(p.used) || 0) > 0);
+      if (activePkgs.length) {
+        const p = activePkgs[0];
+        const used = Number(p.used) || 0;
+        const total = Number(p.total) || 0;
+        const rem = Math.max(0, total - used);
+        badges.push(rem === 1
+          ? `<span class="cal-b cal-b-pkg-warn">🎫 잔여 1회·연장안내</span>`
+          : `<span class="cal-b cal-b-pkg">🎫 ${used}/${total}회 (잔여 ${rem}회)</span>`);
+      }
+      const prep = Number(cust.prepaid || 0);
+      if (prep > 0) {
+        const prepLabel = prep >= 10000
+          ? (prep % 10000 === 0 ? `${prep / 10000}만` : `${(prep / 10000).toFixed(1)}만`)
+          : `${formatMoney(prep)}원`;
+        badges.push(`<span class="cal-b cal-b-prepaid">💳 잔여 ${prepLabel}</span>`);
+      }
+      const unp = Number(cust.unpaid || 0);
+      if (unp > 0) {
+        const unpLabel = unp >= 10000
+          ? (unp % 10000 === 0 ? `${unp / 10000}만` : `${(unp / 10000).toFixed(1)}만`)
+          : `${formatMoney(unp)}원`;
+        badges.push(`<span class="cal-b cal-b-debt">🔴 미수 ${unpLabel}</span>`);
+      }
+    }
+
+    if (!isPersonal) {
+      const hasConsent = Boolean(cust && (cust.consent_date || cust.sig_data || cust.diagram_data || cust.consent_type));
+      if (!hasConsent) badges.push(`<span class="cal-b cal-b-noconsent">📝 미작성</span>`);
+    }
+
+    const badgeHtml = badges.length ? `<div class="cal-badges">${badges.join("")}</div>` : "";
+    const timeTxt = e.allDay ? "하루 종일" : `${e.startTime}~${e.endTime}`;
+    return `
+      <div class="${evtCls}" onclick="openICloudEventModal('${escapeHtml(e.id)}')">
+        <b>${escapeHtml(e.title)}</b>
+        <span>${timeTxt}</span>
+        ${badgeHtml}
+      </div>`;
+  }
+
+  function renderIosDayCalendar(today, nowHM) {
+    const stripDays = getWeekDatesAround(selectedCalDate);
+    const selDt = parseLocalISO(selectedCalDate);
+    const monthTitle = `${selDt.getFullYear()}년 ${selDt.getMonth() + 1}월`;
+    const stats = collectCalendarSalesStats(stripDays, today);
+    const evtDates = new Set(icloudEvents.map((e) => e.date));
+
+    const stripHtml = stripDays.map((d) => {
+      const cls = [
+        "ios-day-pill",
+        d.dowIdx === 0 ? "sun" : (d.dowIdx === 6 ? "sat" : ""),
+        d.iso === today ? "today" : "",
+        d.iso === selectedCalDate ? "selected" : ""
+      ].filter(Boolean).join(" ");
+      const hasEvt = evtDates.has(d.iso);
+      return `
+        <button type="button" class="${cls}" onclick="selectCalDay('${d.iso}')">
+          <span class="dow">${d.dowLabel}</span>
+          <span class="num">${d.dayNum}</span>
+          <span class="ios-day-dot ${hasEvt ? "" : "empty"}"></span>
+        </button>`;
+    }).join("");
+
+    const dayEvents = icloudEvents.filter((e) => e.date === selectedCalDate);
+    const timedCount = dayEvents.filter((e) => !e.allDay).length;
+    const allDayList = dayEvents.filter((e) => e.allDay);
+    const dayAmt = stats.dailySales[selectedCalDate] || 0;
+    const salesTxt = (!hideCalendarSales && dayAmt !== 0) ? `<span>매출 <b>${formatMoney(dayAmt)}원</b></span>` : "";
+
+    const allDayHtml = allDayList.length
+      ? `<div class="ios-allday-bar"><span style="font-size:11px; color:var(--muted); font-weight:700;">하루 종일</span>${allDayList.map((e) => buildEventCardHtml(e, today, nowHM, stats.dailyCustPay)).join("")}</div>`
+      : "";
+
+    const nowDt = new Date();
+    const curHour = nowDt.getHours();
+    const curMin = nowDt.getMinutes();
+
+    let rowsHtml = "";
+    for (let h = 9; h <= 21; h++) {
+      const hLabel = h < 12 ? `오전 ${h}시` : h === 12 ? "정오" : `오후 ${h - 12}시`;
+      const icList = dayEvents.filter((e) => !e.allDay && Number(e.hour) === h).sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
+      const locList = (state.bookings || []).filter((b) => b.date === selectedCalDate && Number(b.hour) === h);
+      const icHtml = icList.map((e) => buildEventCardHtml(e, today, nowHM, stats.dailyCustPay)).join("");
+      const locHtml = locList.map((b) => `
+        <div class="cal-evt local ${b.status === "완료" ? "done" : ""}" onclick="toggleBookingStatus(${b.id})">
+          <b>${escapeHtml(b.name)} ${escapeHtml(b.title)}</b>
+          <span>${escapeHtml(b.staff.slice(0, 3))} · ${b.status}</span>
+        </div>`).join("");
+      const nowLine = (selectedCalDate === today && curHour === h)
+        ? `<div class="ios-now-line" style="top:${Math.round((curMin / 60) * 100)}%;"></div>`
+        : "";
+      rowsHtml += `
+        <div class="ios-hour-row">
+          ${nowLine}
+          <div class="ios-hour-label">${hLabel}</div>
+          <div class="ios-hour-slot" onclick="if(event.target===this) openBookingModal('${selectedCalDate}', ${h})">${icHtml}${locHtml}</div>
+        </div>`;
+    }
+
+    return `
+      <div class="ios-strip-head">
+        <span class="ios-strip-title">${monthTitle}</span>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-sm btn-outline" onclick="shiftWeek(-1)">◀ 이전 주</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="shiftWeek(1)">다음 주 ▶</button>
+        </div>
+      </div>
+      <div class="ios-week-strip">${stripHtml}</div>
+      <div class="ios-day-summary">
+        <span>${formatKoreanDate(selectedCalDate)} · 예약 ${timedCount}건</span>
+        ${salesTxt}
+      </div>
+      ${allDayHtml}
+      <div class="ios-timeline">${rowsHtml}</div>
+    `;
+  }
+
+  function renderIosMonthCalendar(today, nowHM) {
+    const now = new Date();
+    const first = new Date(now.getFullYear(), now.getMonth() + calMonthOffset, 1);
+    const year = first.getFullYear();
+    const month = first.getMonth();
+    const startSun = new Date(year, month, 1 - first.getDay());
+
+    const cellDates = [];
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(startSun.getFullYear(), startSun.getMonth(), startSun.getDate() + i);
+      cellDates.push({ iso: formatLocalDate(d), dayNum: d.getDate(), inMonth: d.getMonth() === month });
+    }
+    const stats = collectCalendarSalesStats(cellDates, today);
+    const byDate = {};
+    icloudEvents.forEach((e) => {
+      if (!byDate[e.date]) byDate[e.date] = [];
+      byDate[e.date].push(e);
+    });
+
+    const cellsHtml = cellDates.map((c) => {
+      const list = byDate[c.iso] || [];
+      const dots = list.slice(0, 4).map((e) => {
+        const meta = getEventVisualMeta(e, today, nowHM, stats.dailyCustPay);
+        return `<i class="ios-m-dot ${meta.statusType}"></i>`;
+      }).join("");
+      const cls = [
+        "ios-month-cell",
+        c.inMonth ? "" : "other-month",
+        c.iso === today ? "today" : "",
+        c.iso === selectedCalDate ? "selected" : ""
+      ].filter(Boolean).join(" ");
+      return `
+        <div class="${cls}" onclick="selectCalDay('${c.iso}')">
+          <span class="ios-m-num">${c.dayNum}</span>
+          <div class="ios-m-dots">${dots}</div>
+        </div>`;
+    }).join("");
+
+    const selList = (byDate[selectedCalDate] || []).slice().sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
+    const agendaHtml = selList.map((e) => buildEventCardHtml(e, today, nowHM, stats.dailyCustPay)).join("");
+
+    return `
+      <div class="ios-strip-head">
+        <span class="ios-strip-title">${year}년 ${month + 1}월</span>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-sm btn-outline" onclick="shiftWeek(-1)">◀ 이전 달</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="shiftWeek(1)">다음 달 ▶</button>
+        </div>
+      </div>
+      <div class="ios-month-dow"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+      <div class="ios-month-grid">${cellsHtml}</div>
+      <div class="ios-month-agenda">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
+          <b style="font-size:14px; color:var(--taupe-dark);">${formatKoreanDate(selectedCalDate)} (${selList.length}건)</b>
+          <button type="button" class="btn btn-sm" onclick="openBookingModal('${selectedCalDate}', 11)">+ 이 날 예약 추가</button>
+        </div>
+        <div style="display:grid; gap:6px;">
+          ${agendaHtml || '<p style="font-size:13px; color:var(--muted); text-align:center; padding:12px 0;">이 날 등록된 예약이 없습니다.</p>'}
+        </div>
+      </div>
+    `;
+  }
+
   function renderCalendar() {
-    const days = getWeekDates(weekOffset);
+    document.querySelectorAll(".cal-seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-mode") === calViewMode);
+    });
+
     const today = todayISO(0);
-    document.getElementById("weekRangeLabel").textContent = `${days[0].iso} ~ ${days[6].iso} (일~토)`;
+    const nowDt = new Date();
+    const nowHM = `${String(nowDt.getHours()).padStart(2, "0")}:${String(nowDt.getMinutes()).padStart(2, "0")}`;
+
+    const days = calViewMode === "day"
+      ? getWeekDatesAround(selectedCalDate)
+      : getWeekDates(weekOffset);
+    const rangeLabel = calViewMode === "month"
+      ? (() => {
+          const n = new Date();
+          const m = new Date(n.getFullYear(), n.getMonth() + calMonthOffset, 1);
+          return `${m.getFullYear()}년 ${m.getMonth() + 1}월 전체`;
+        })()
+      : `${days[0].iso} ~ ${days[6].iso} (일~토)`;
+    document.getElementById("weekRangeLabel").textContent = rangeLabel;
 
     const { dailySales, dailyCustPay, weekReal, todayReal } = collectCalendarSalesStats(days, today);
     const salesBar = document.getElementById("weekSalesBar");
@@ -757,6 +1047,23 @@
         `;
       }
     }
+
+    const weekWrap = document.getElementById("calWeekWrap");
+    const iosWrap = document.getElementById("calIosContainer");
+
+    if (calViewMode === "day" || calViewMode === "month") {
+      if (weekWrap) weekWrap.classList.add("hidden");
+      if (iosWrap) {
+        iosWrap.classList.remove("hidden");
+        iosWrap.innerHTML = calViewMode === "day"
+          ? renderIosDayCalendar(today, nowHM)
+          : renderIosMonthCalendar(today, nowHM);
+      }
+      return;
+    }
+
+    if (iosWrap) iosWrap.classList.add("hidden");
+    if (weekWrap) weekWrap.classList.remove("hidden");
 
     const weekSet = new Set(days.map((d) => d.iso));
     const allDayEvts = icloudEvents.filter((e) => e.allDay && weekSet.has(e.date));
@@ -777,20 +1084,11 @@
       html += `<tr><td class="time-col">종일</td>`;
       days.forEach((d) => {
         const items = allDayEvts.filter((e) => e.date === d.iso);
-        const cellHtml = items
-          .map((e) => {
-            const cust = matchCustomerForEvent(e);
-            const cls = isPersonalCalendarEvent(e, cust) ? "cal-evt personal" : "cal-evt";
-            return `<div class="${cls}" onclick="openICloudEventModal('${escapeHtml(e.id)}')"><b>${escapeHtml(e.title)}</b><span>하루 종일</span></div>`;
-          })
-          .join("");
+        const cellHtml = items.map((e) => buildEventCardHtml(e, today, nowHM, dailyCustPay)).join("");
         html += `<td>${cellHtml}</td>`;
       });
       html += `</tr>`;
     }
-
-    const nowDt = new Date();
-    const nowHM = `${String(nowDt.getHours()).padStart(2, "0")}:${String(nowDt.getMinutes()).padStart(2, "0")}`;
 
     for (let h = 9; h <= 21; h++) {
       const hLabel = h < 12 ? `오전 ${h}시` : h === 12 ? "정오" : `오후 ${h - 12}시`;
@@ -798,84 +1096,7 @@
       days.forEach((d) => {
         const icList = icloudEvents.filter((e) => !e.allDay && e.date === d.iso && Number(e.hour) === h);
         const locList = (state.bookings || []).filter((b) => b.date === d.iso && Number(b.hour) === h);
-        const custMap = dailyCustPay[d.iso] || { byId: {}, byName: {} };
-
-        const icHtml = icList
-          .map((e) => {
-            const isNaver = String(e.id || "").startsWith("ami-naver-") || String(e.title || "").includes("[네이버예약]");
-            const cust = matchCustomerForEvent(e, custMap);
-            const isPersonal = isPersonalCalendarEvent(e, cust);
-            const gName = guessNameFromTitle(e.title);
-            const payInfo = (cust && custMap.byId[cust.id]) || custMap.byName[gName];
-            const isPaid = Boolean(payInfo && (payInfo.realTotal > 0 || payInfo.hasPkg));
-            const endHM = e.endTime || e.startTime || "23:59";
-            const isPastEnd = e.date < today || (e.date === today && endHM <= nowHM);
-            const isUnpaid = !isPersonal && !isPaid && isPastEnd;
-
-            let evtCls = "cal-evt";
-            if (isPersonal) evtCls += " personal";
-            else if (isPaid) evtCls += " done";
-            else if (isUnpaid) evtCls += " unpaid";
-            else if (isNaver) evtCls += " naver";
-
-            const badges = [];
-            if (isNaver) badges.push(`<span class="cal-b cal-b-naver">N 네이버</span>`);
-            if (isPaid) {
-              if (!hideCalendarSales && payInfo.realTotal > 0) {
-                badges.push(`<span class="cal-b cal-b-paid">✓ ${formatMoney(payInfo.realTotal)}원</span>`);
-              } else if (payInfo.hasPkg) {
-                badges.push(`<span class="cal-b cal-b-paid">✓ 회원권</span>`);
-              } else {
-                badges.push(`<span class="cal-b cal-b-paid">✓ 결제완료</span>`);
-              }
-            } else if (isUnpaid) {
-              badges.push(`<span class="cal-b cal-b-unpaid">⚠ 미결제</span>`);
-            }
-
-            if (!isPersonal && cust) {
-              const activePkgs = (cust.packages || []).filter((p) => (Number(p.total) || 0) - (Number(p.used) || 0) > 0);
-              if (activePkgs.length) {
-                const p = activePkgs[0];
-                const used = Number(p.used) || 0;
-                const total = Number(p.total) || 0;
-                const rem = Math.max(0, total - used);
-                if (rem === 1) {
-                  badges.push(`<span class="cal-b cal-b-pkg-warn">🎫 잔여 1회·연장안내</span>`);
-                } else {
-                  badges.push(`<span class="cal-b cal-b-pkg">🎫 ${used}/${total}회 (잔여 ${rem}회)</span>`);
-                }
-              }
-              const prep = Number(cust.prepaid || 0);
-              if (prep > 0) {
-                const prepLabel = prep >= 10000
-                  ? (prep % 10000 === 0 ? `${prep / 10000}만` : `${(prep / 10000).toFixed(1)}만`)
-                  : `${formatMoney(prep)}원`;
-                badges.push(`<span class="cal-b cal-b-prepaid">💳 잔여 ${prepLabel}</span>`);
-              }
-              const unp = Number(cust.unpaid || 0);
-              if (unp > 0) {
-                const unpLabel = unp >= 10000
-                  ? (unp % 10000 === 0 ? `${unp / 10000}만` : `${(unp / 10000).toFixed(1)}만`)
-                  : `${formatMoney(unp)}원`;
-                badges.push(`<span class="cal-b cal-b-debt">🔴 미수 ${unpLabel}</span>`);
-              }
-            }
-
-            if (!isPersonal) {
-              const hasConsent = Boolean(cust && (cust.consent_date || cust.sig_data || cust.diagram_data || cust.consent_type));
-              if (!hasConsent) badges.push(`<span class="cal-b cal-b-noconsent">📝 미작성</span>`);
-            }
-
-            const badgeHtml = badges.length ? `<div class="cal-badges">${badges.join("")}</div>` : "";
-            return `
-          <div class="${evtCls}" onclick="openICloudEventModal('${escapeHtml(e.id)}')">
-            <b>${escapeHtml(e.title)}</b>
-            <span>${e.startTime}~${e.endTime}</span>
-            ${badgeHtml}
-          </div>`;
-          })
-          .join("");
-
+        const icHtml = icList.map((e) => buildEventCardHtml(e, today, nowHM, dailyCustPay)).join("");
         const locHtml = locList
           .map((b) => `
           <div class="cal-evt local ${b.status === "완료" ? "done" : ""}" onclick="toggleBookingStatus(${b.id})">
@@ -883,7 +1104,6 @@
             <span>${escapeHtml(b.staff.slice(0, 3))} · ${b.status}</span>
           </div>`)
           .join("");
-
         html += `<td onclick="if(event.target===this) openBookingModal('${d.iso}', ${h})">${icHtml}${locHtml}</td>`;
       });
       html += `</tr>`;
@@ -965,12 +1185,18 @@
     const rowsHtml = list
       .map((ev, idx) => {
         const matches = findCustomersForEvent(ev);
-        const cust = matches.find((c) => c.phone && c.phone !== "연락처 미등록") || matches[0];
-        const phone = (cust && cust.phone) || "";
+        const cust = matches.find((c) => hasValidPhone(c.phone)) || matches[0];
+        const phone = (cust && hasValidPhone(cust.phone)) ? cust.phone : "";
         const msg = renderTomorrowSmsText(tomorrow, ev.startTime);
         tomorrowSmsMessages.push(msg);
         const smsHref = buildSmsHref(phone, msg);
-        const canAlimtalk = Boolean(phone && phone !== "연락처 미등록");
+        const canAlimtalk = Boolean(phone);
+        const quickPhoneBox = !canAlimtalk
+          ? `<div style="display:flex; gap:4px; align-items:center; width:100%; margin-top:6px;">
+               <input type="tel" id="tmPhone_${idx}" placeholder="010-0000-0000 입력" oninput="formatPhoneInput(this)" style="flex:1; min-width:130px; padding:5px 8px; font-size:12px;" />
+               <button type="button" class="btn btn-sm" onclick="saveTomorrowQuickPhone(${idx})">📞 번호 저장</button>
+             </div>`
+          : "";
         return `
         <div class="visit-row" style="flex-wrap:wrap;">
           <div style="flex:1; min-width:190px;">
@@ -983,6 +1209,7 @@
             <button type="button" class="btn btn-sm btn-kakao" onclick="shareTomorrowKakao(${idx}, this)">💛 카톡 보내기</button>
             <button type="button" class="btn btn-sm btn-outline" onclick="copyTextMsg(${idx})">📋 문구 복사</button>
           </div>
+          ${quickPhoneBox}
         </div>`;
       })
       .join("");
@@ -1075,9 +1302,20 @@
     }
 
     const cleanDesc = String(ev.desc || "").replace(/\s*\[CID:\d+\]/g, "").trim();
-    const firstCustWithPhone = matches.find((m) => m.phone && m.phone !== "연락처 미등록");
+    const firstCustWithPhone = matches.find((m) => hasValidPhone(m.phone));
+    const alreadySentMark = (state.alimtalkSentEvents && state.alimtalkSentEvents[ev.id]) ? " (발송됨)" : "";
     const alimtalkBtn = firstCustWithPhone
-      ? `<button type="button" class="btn btn-sm btn-kakao" onclick="sendEventBookingAlimtalk('${escapeHtml(ev.id)}', ${firstCustWithPhone.id}, this)">💛 예약확정 알림톡</button>`
+      ? `<button type="button" class="btn btn-sm btn-kakao" onclick="sendEventBookingAlimtalk('${escapeHtml(ev.id)}', ${firstCustWithPhone.id}, this)">💛 예약확정 알림톡${alreadySentMark}</button>`
+      : "";
+    const noPhoneQuickBox = !firstCustWithPhone
+      ? `<div style="width:100%; margin-top:10px; padding:10px; background:#fff9e6; border:1px solid #f0dc9c; border-radius:8px;">
+           <b style="font-size:12px; color:#5a4100; display:block; margin-bottom:6px;">📵 등록된 휴대폰 번호가 없습니다. 아래에 입력하면 바로 저장·알림톡 발송이 가능합니다.</b>
+           <div style="display:flex; gap:6px; flex-wrap:wrap;">
+             <input type="tel" id="evQuickPhone" placeholder="010-0000-0000" oninput="formatPhoneInput(this)" style="flex:1; min-width:140px; padding:6px 10px; font-size:13px;" />
+             <button type="button" class="btn btn-sm btn-outline" onclick="saveQuickPhoneForEvent('${escapeHtml(ev.id)}', false)">📞 번호 저장</button>
+             <button type="button" class="btn btn-sm btn-kakao" onclick="saveQuickPhoneForEvent('${escapeHtml(ev.id)}', true)">💛 저장 후 알림톡</button>
+           </div>
+         </div>`
       : "";
     document.getElementById("eventDetailBody").innerHTML = `
       <h3 style="margin-bottom:8px;">📅 ${escapeHtml(ev.title)}</h3>
@@ -1097,6 +1335,7 @@
           ${matches.length <= 1 ? actionArea : ""}
         </div>
         ${matches.length > 1 ? actionArea : ""}
+        ${noPhoneQuickBox}
       </div>
     `;
     document.getElementById("eventDetailModal").classList.add("open");
@@ -1218,6 +1457,8 @@
     if (!c) return;
     selectedBookingCustId = c.id;
     document.getElementById("bkName").value = c.name || "";
+    const bkPhoneEl = document.getElementById("bkPhone");
+    if (bkPhoneEl) bkPhoneEl.value = hasValidPhone(c.phone) ? c.phone : "";
     const sug = document.getElementById("bkCustSuggest");
     if (sug) { sug.innerHTML = ""; sug.classList.add("hidden"); }
 
@@ -1485,6 +1726,8 @@
     document.getElementById("bkModalTitle").textContent = "새 iCloud 「직장」 예약 등록";
     document.getElementById("bkSaveBtn").textContent = "iCloud에 바로 저장";
     document.getElementById("bkName").value = "";
+    const bkPhoneEl = document.getElementById("bkPhone");
+    if (bkPhoneEl) bkPhoneEl.value = "";
     document.getElementById("bkTitle").value = "";
     document.getElementById("bkDate").value = dateStr || todayISO(0);
     document.getElementById("bkHour").value = hourNum || 11;
@@ -1509,6 +1752,11 @@
     document.getElementById("bkModalTitle").textContent = "✏️ iCloud 「직장」 일정 수정";
     document.getElementById("bkSaveBtn").textContent = "수정 내용 iCloud에 저장";
     document.getElementById("bkName").value = ev.title || "";
+    const bkPhoneEl = document.getElementById("bkPhone");
+    if (bkPhoneEl) {
+      const mCust = cidM ? state.customers.find((x) => x.id === Number(cidM[1])) : findCustomersForEvent(ev).find((m) => hasValidPhone(m.phone));
+      bkPhoneEl.value = (mCust && hasValidPhone(mCust.phone)) ? mCust.phone : "";
+    }
     document.getElementById("bkTitle").value = String(ev.desc || "").replace(/\s*\[CID:\d+\]/g, "").replace(/^담당:\s*/, "");
     document.getElementById("bkDate").value = ev.date || todayISO(0);
     document.getElementById("bkHour").value = Math.min(21, Math.max(9, Number(ev.hour || 11)));
@@ -1530,12 +1778,15 @@
     if (c) {
       selectedBookingCustId = c.id;
       document.getElementById("bkName").value = c.name || "";
+      const bkPhoneEl = document.getElementById("bkPhone");
+      if (bkPhoneEl) bkPhoneEl.value = hasValidPhone(c.phone) ? c.phone : "";
       document.getElementById("bkTitle").value = "재방문 관리";
     }
   };
 
   window.saveBooking = async function () {
     const name = document.getElementById("bkName").value.trim();
+    const rawPhone = (document.getElementById("bkPhone") ? document.getElementById("bkPhone").value : "").trim();
     const titleExtra = document.getElementById("bkTitle").value.trim();
     const date = document.getElementById("bkDate").value;
     const hour = Number(document.getElementById("bkHour").value);
@@ -1545,6 +1796,33 @@
     if (!name) {
       alert("고객명 · 예약 제목을 입력해 주세요.");
       return;
+    }
+
+    // 연락처가 입력되었으면 기존 고객 업데이트 또는 신규 고객 자동 등록
+    let targetCust = selectedBookingCustId ? state.customers.find((x) => x.id === selectedBookingCustId) : null;
+    if (hasValidPhone(rawPhone)) {
+      if (targetCust) {
+        if (!hasValidPhone(targetCust.phone)) {
+          targetCust.phone = rawPhone;
+          saveState();
+        }
+      } else {
+        const cleanDigits = rawPhone.replace(/\D/g, "");
+        targetCust = state.customers.find((x) => String(x.phone || "").replace(/\D/g, "") === cleanDigits);
+        if (!targetCust) {
+          const cleanCustName = name.split(/\s+/)[0].replace(/님$/, "").trim() || name;
+          targetCust = normalizeCustomer({
+            id: Date.now(),
+            name: cleanCustName,
+            phone: rawPhone,
+            staff,
+            memo: titleExtra ? `예약 등록: ${titleExtra}` : "예약 창 신규 등록"
+          });
+          state.customers.unshift(targetCust);
+          saveState();
+        }
+        selectedBookingCustId = targetCust.id;
+      }
     }
 
     const startTime = `${String(hour).padStart(2, "0")}:${min}`;
@@ -1611,14 +1889,15 @@
       }
       const shouldSendAt = Boolean(document.getElementById("bkSendAlimtalk") && document.getElementById("bkSendAlimtalk").checked);
       const savedCustId = selectedBookingCustId;
+      const savedEvId = isEdit ? editingBookingUid : data.uid;
       closeBookingModal();
       renderCalendar();
       setTimeout(() => syncICloudEvents(false), 1200);
       if (shouldSendAt) {
         const matchedCust = savedCustId
           ? state.customers.find((x) => x.id === savedCustId)
-          : state.customers.find((x) => String(x.name || "").replace(/\s+/g, "") === name.split(/\s+/)[0].replace(/\s+/g, "") && x.phone && x.phone !== "연락처 미등록");
-        if (matchedCust && matchedCust.phone && matchedCust.phone !== "연락처 미등록") {
+          : state.customers.find((x) => String(x.name || "").replace(/\s+/g, "") === name.split(/\s+/)[0].replace(/\s+/g, "") && hasValidPhone(x.phone));
+        if (matchedCust && hasValidPhone(matchedCust.phone)) {
           const atRes = await apiSendAlimtalk({
             kind: "booking",
             phone: matchedCust.phone,
@@ -1629,6 +1908,12 @@
               "#{시술명}": titleExtra || "맞춤 관리"
             }
           });
+          if (atRes.ok && savedEvId) {
+            state.alimtalkSentEvents = state.alimtalkSentEvents || {};
+            state.alimtalkSentEvents[savedEvId] = todayISO(0);
+            saveState();
+            renderCalendar();
+          }
           alert(atRes.ok ? `💛 ${matchedCust.name}님께 예약 확정 알림톡을 발송했습니다!` : `예약은 저장되었으나 알림톡 발송 안내:\n${atRes.error || "발송 실패"}`);
         } else {
           alert("예약은 저장되었으나, 고객 연락처가 등록되어 있지 않아 알림톡을 보내지 못했습니다.");
@@ -2201,12 +2486,14 @@
 
   window.renderCustomerList = function () {
     const unpaidCustCnt = state.customers.filter((c) => Number(c.unpaid || 0) > 0).length;
+    const noPhoneCnt = state.customers.filter((c) => !hasValidPhone(c.phone)).length;
     const filters = [
       { k: "all", label: "전체" },
       { k: "member", label: "선불·횟수권" },
       { k: "vip", label: "VIP" },
       { k: "trial", label: "체험단" },
       { k: "unpaid", label: unpaidCustCnt > 0 ? `미수금 (${unpaidCustCnt})` : "미수금" },
+      { k: "nophone", label: noPhoneCnt > 0 ? `📵 번호없음 (${noPhoneCnt})` : "📵 번호없음" },
       { k: "recent", label: "최근방문" }
     ];
     const bar = document.getElementById("custFilterBar");
@@ -2234,6 +2521,9 @@
       }
       if (custFilter === "unpaid") {
         return Number(c.unpaid || 0) > 0;
+      }
+      if (custFilter === "nophone") {
+        return !hasValidPhone(c.phone);
       }
       if (custFilter === "recent") {
         return Boolean(c.last_visit_date || (c.visits && c.visits.length));
@@ -4790,7 +5080,7 @@
     setDiagramMode("pen");
   }
 
-  // ================= v3.9.0: 카카오 알림톡 자동화 & 전후사진 보안 리포트 =================
+  // ================= v3.9.1: 카카오 알림톡 자동화 & 전후사진 보안 리포트 =================
   async function apiSendAlimtalk(payload) {
     try {
       const res = await fetch(`${ICLOUD_API_BASE}/alimtalk/send`, {
@@ -4804,10 +5094,80 @@
     }
   }
 
+  window.loadCalAlimtalkBadge = async function () {
+    const el = document.getElementById("calAlimtalkBadge");
+    if (!el) return;
+    try {
+      const res = await fetch(`${ICLOUD_API_BASE}/alimtalk/status?pin=${encodeURIComponent(API_PIN)}`);
+      const data = await res.json();
+      if (!data.ok) return;
+      const tpls = data.templates || [];
+      const totalCash = Number(data.balance || 0) + Number(data.point || 0);
+      const allOk = tpls.length > 0 && tpls.every((t) => t.status === "APPROVED");
+      el.textContent = allOk
+        ? `💛 알림톡 사용가능 · ${totalCash.toLocaleString()}원`
+        : `💛 알림톡 심사중 · ${totalCash.toLocaleString()}원`;
+      el.classList.toggle("at-ok", allOk);
+      el.classList.remove("hidden");
+    } catch (e) { /* 배지 조회 실패 무시 */ }
+  };
+
+  function upsertEventCustomerPhone(ev, phoneStr) {
+    const matches = findCustomersForEvent(ev);
+    let cust = matches[0];
+    if (cust) {
+      cust.phone = phoneStr;
+    } else {
+      const cleanName = guessNameFromTitle(ev.title) || ev.title || "신규고객";
+      cust = normalizeCustomer({
+        id: Date.now(),
+        name: cleanName,
+        phone: phoneStr,
+        memo: `예약 등록: ${ev.title}`
+      });
+      state.customers.unshift(cust);
+    }
+    saveState();
+    return cust;
+  }
+
+  window.saveQuickPhoneForEvent = async function (evId, sendAfter) {
+    const ev = icloudEvents.find((e) => e.id === evId);
+    const inp = document.getElementById("evQuickPhone");
+    const phone = (inp ? inp.value : "").trim();
+    if (!ev || !hasValidPhone(phone)) {
+      alert("올바른 휴대폰 번호(010-0000-0000)를 입력해 주세요.");
+      return;
+    }
+    const cust = upsertEventCustomerPhone(ev, phone);
+    if (sendAfter) {
+      await window.sendEventBookingAlimtalk(evId, cust.id, null);
+    } else {
+      alert(`📞 ${cust.name}님 연락처(${phone})가 저장되었습니다.`);
+    }
+    openICloudEventModal(evId);
+  };
+
+  window.saveTomorrowQuickPhone = function (idx) {
+    const tomorrow = todayISO(1);
+    const list = icloudEvents.filter((e) => e.date === tomorrow && !e.allDay).sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
+    const ev = list[idx];
+    const inp = document.getElementById(`tmPhone_${idx}`);
+    const phone = (inp ? inp.value : "").trim();
+    if (!ev || !hasValidPhone(phone)) {
+      alert("올바른 휴대폰 번호(010-0000-0000)를 입력해 주세요.");
+      return;
+    }
+    const cust = upsertEventCustomerPhone(ev, phone);
+    alert(`📞 ${cust.name}님 연락처(${phone})가 저장되었습니다.`);
+    window.openTomorrowSmsModal();
+  };
+
   window.sendEventBookingAlimtalk = async function (evId, custId, btnEl) {
     const ev = icloudEvents.find((e) => e.id === evId);
     const c = state.customers.find((x) => x.id === custId);
-    if (!ev || !c || !c.phone) return;
+    if (!ev || !c || !hasValidPhone(c.phone)) return;
+    if (!confirm(`${c.name}님(${c.phone})께 [예약 확정 알림톡]을 발송할까요?`)) return;
     if (btnEl) { btnEl.disabled = true; btnEl.textContent = "발송 중..."; }
     const cleanProg = String(ev.desc || "").replace(/\s*\[CID:\d+\]/g, "").replace(/^담당:\s*[^/]+\/?\s*/, "").trim() || ev.title || "맞춤 관리";
     const res = await apiSendAlimtalk({
@@ -4820,7 +5180,13 @@
         "#{시술명}": cleanProg
       }
     });
-    if (btnEl) { btnEl.disabled = false; btnEl.textContent = "💛 예약확정 알림톡"; }
+    if (res.ok) {
+      state.alimtalkSentEvents = state.alimtalkSentEvents || {};
+      state.alimtalkSentEvents[ev.id] = todayISO(0);
+      saveState();
+      renderCalendar();
+    }
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = res.ok ? "💛 예약확정 알림톡 (발송됨)" : "💛 예약확정 알림톡"; }
     alert(res.ok ? `💛 ${c.name}님께 예약 확정 알림톡을 발송했습니다!` : `알림톡 발송 안내:\n${res.error || "발송 실패"}`);
   };
 
@@ -4830,8 +5196,9 @@
     const ev = list[idx];
     if (!ev) return;
     const matches = findCustomersForEvent(ev);
-    const cust = matches.find((c) => c.phone && c.phone !== "연락처 미등록");
+    const cust = matches.find((c) => hasValidPhone(c.phone));
     if (!cust) { alert("연락처가 등록되지 않은 고객입니다."); return; }
+    if (!confirm(`${cust.name}님(${cust.phone})께 [내일 예약 안내 알림톡]을 발송할까요?`)) return;
     if (btnEl) { btnEl.disabled = true; btnEl.textContent = "발송중..."; }
     const res = await apiSendAlimtalk({
       kind: "remind",
@@ -4867,21 +5234,72 @@
     }
   };
 
-  const AFTERCARE_PRESETS = {
+  const DEFAULT_AFTERCARE_PRESETS = {
     "리프팅·티리온": "당일 사우나·찜질방·격한 운동·음주는 피해 주시고, 미온수 세안 후 보습·재생크림과 자외선 차단제를 충분히 발라 주세요.",
     "플라즈마": "시술 후 48시간 음주·흡연·사우나·수영을 피하시고, 미세 딱지·각질은 억지로 떼지 마세요. 수분·재생크림과 선크림을 꼭 발라 주세요.",
     "피부·물광": "당일 자극적인 각질제거·스크럽은 피하시고, 수분 진정팩과 보습크림을 듬뿍 발라 주시면 광채가 오래 유지됩니다.",
     "바디 슬림": "관리 후 2~3일간 따뜻한 물(하루 1.5L 이상)을 충분히 드시고, 당일 과식·음주·격한 사우나는 피해 주세요."
   };
+  let activeAftercarePresetKey = "리프팅·티리온";
+  let activeAftercareCustName = "";
+
+  function getAftercarePresets() {
+    return { ...DEFAULT_AFTERCARE_PRESETS, ...(state.aftercarePresets || {}) };
+  }
+
+  window.updateAftercarePreview = function () {
+    const box = document.getElementById("atPreviewBox");
+    if (!box) return;
+    const prog = (document.getElementById("atProgInput")?.value || "").trim() || "맞춤 관리";
+    const note = (document.getElementById("atAftercareNote")?.value || "").trim() || "보습과 자외선 차단에 신경 써 주세요.";
+    const rem = (document.getElementById("atRemInput")?.value || "").trim() || "일반 관리 완료";
+    const hasPhoto = document.querySelectorAll(".at-photo-chk:checked").length > 0;
+    const msg = [
+      "[아미뷰티센터 시술 후 관리 안내]",
+      "",
+      `안녕하세요, ${activeAftercareCustName || "고객"}님.`,
+      "오늘 아미뷰티센터를 방문해 주셔서 감사합니다.",
+      "",
+      `■ 오늘 받으신 관리 : ${prog}`,
+      "■ 시술 후 주의사항 :",
+      note,
+      "",
+      `■ 회원권/잔여 안내 : ${rem}`,
+      "",
+      "☎ 010-9956-7972"
+    ].join("\n");
+    box.innerHTML = `
+      <div class="at-preview-card">
+        <div class="at-preview-head">💛 카톡 알림톡 미리보기</div>
+        <div class="at-preview-body">${escapeHtml(msg)}</div>
+        ${hasPhoto ? '<div class="at-preview-btn">내 전후사진 확인하기 (휴대폰 뒷 4자리 잠금)</div>' : ""}
+      </div>`;
+  };
 
   window.applyAftercarePreset = function (key) {
+    activeAftercarePresetKey = key;
+    const presets = getAftercarePresets();
     const ta = document.getElementById("atAftercareNote");
-    if (ta && AFTERCARE_PRESETS[key]) ta.value = AFTERCARE_PRESETS[key];
+    if (ta && presets[key]) ta.value = presets[key];
+    window.updateAftercarePreview();
+  };
+
+  window.saveCurrentAftercarePreset = function () {
+    const ta = document.getElementById("atAftercareNote");
+    const val = (ta ? ta.value : "").trim();
+    if (!val) { alert("저장할 주의사항 내용을 입력해 주세요."); return; }
+    state.aftercarePresets = state.aftercarePresets || {};
+    state.aftercarePresets[activeAftercarePresetKey] = val;
+    saveState();
+    alert(`'${activeAftercarePresetKey}' 주의사항 기본 문구가 저장되었습니다!`);
   };
 
   window.openAftercareAlimtalkModal = function (cid) {
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
+    activeAftercareCustName = c.name || "고객";
+    activeAftercarePresetKey = "리프팅·티리온";
+    const presets = getAftercarePresets();
     const latestVisit = (c.visits || [])[0];
     const defaultProg = (latestVisit && latestVisit.name) ? latestVisit.name : "아미뷰티 1:1 맞춤 관리";
     const remCnt = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
@@ -4893,40 +5311,45 @@
 
     const baItems = (c.ba_cards || []).slice(0, 6).map((b, i) => `
       <label style="display:flex; align-items:center; gap:8px; padding:6px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer;">
-        <input type="checkbox" class="at-photo-chk" value="${escapeHtml(b.url)}" ${i === 0 ? "checked" : ""} />
+        <input type="checkbox" class="at-photo-chk" value="${escapeHtml(b.url)}" ${i === 0 ? "checked" : ""} onchange="updateAftercarePreview()" />
         <img src="${escapeHtml(b.url)}" style="width:44px; height:44px; object-fit:cover; border-radius:6px;" />
         <span style="font-size:12px;"><b>[비교카드]</b> ${escapeHtml(b.prog || "")} (${escapeHtml(b.date || "")})</span>
       </label>`).join("");
     const photoItems = (c.photos || []).slice(0, 6).map((p) => `
       <label style="display:flex; align-items:center; gap:8px; padding:6px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer;">
-        <input type="checkbox" class="at-photo-chk" value="${escapeHtml(p.url)}" />
+        <input type="checkbox" class="at-photo-chk" value="${escapeHtml(p.url)}" onchange="updateAftercarePreview()" />
         <img src="${escapeHtml(p.url)}" style="width:44px; height:44px; object-fit:cover; border-radius:6px;" />
         <span style="font-size:12px;">[${escapeHtml(p.tag || "사진")}] ${escapeHtml(p.angle || "")} (${escapeHtml(p.date || "")})</span>
       </label>`).join("");
 
-    const presetBtns = Object.keys(AFTERCARE_PRESETS).map((k) =>
+    const presetBtns = Object.keys(presets).map((k) =>
       `<button type="button" class="quick-treat-chip" onclick="applyAftercarePreset('${escapeHtml(k)}')">${escapeHtml(k)}</button>`
     ).join("");
 
     document.getElementById("editModalBody").innerHTML = `
       <h3 style="margin-bottom:10px;">💛 ${escapeHtml(c.name)}님 시술 후 알림톡 발송</h3>
-      <div class="field"><label>오늘 받으신 관리명</label><input type="text" id="atProgInput" value="${escapeHtml(defaultProg)}" /></div>
+      <div class="field"><label>오늘 받으신 관리명</label><input type="text" id="atProgInput" value="${escapeHtml(defaultProg)}" oninput="updateAftercarePreview()" /></div>
       <div class="field">
-        <label>시술 후 주의사항 (버튼 클릭 시 자동 입력)</label>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; gap:6px; flex-wrap:wrap;">
+          <label style="margin:0;">시술 후 주의사항 (수정 후 저장 가능)</label>
+          <button type="button" class="btn btn-sm btn-outline" onclick="saveCurrentAftercarePreset()">💾 현재 프리셋 저장</button>
+        </div>
         <div class="quick-treat-chips" style="margin-bottom:6px;">${presetBtns}</div>
-        <textarea id="atAftercareNote" rows="3">${escapeHtml(AFTERCARE_PRESETS["리프팅·티리온"])}</textarea>
+        <textarea id="atAftercareNote" rows="3" oninput="updateAftercarePreview()">${escapeHtml(presets[activeAftercarePresetKey])}</textarea>
       </div>
-      <div class="field"><label>회원권 / 잔여 안내</label><input type="text" id="atRemInput" value="${escapeHtml(defaultRem)}" /></div>
+      <div class="field"><label>회원권 / 잔여 안내</label><input type="text" id="atRemInput" value="${escapeHtml(defaultRem)}" oninput="updateAftercarePreview()" /></div>
       <div class="field">
         <label>전후사진 보안 리포트 첨부 (선택 시 휴대폰 뒷 4자리 잠금 링크 생성)</label>
-        <div style="max-height:170px; overflow-y:auto;">${baItems || photoItems ? (baItems + photoItems) : '<p style="font-size:12px; color:var(--muted);">등록된 사진·비교카드가 없습니다. (안내 문구만 발송)</p>'}</div>
+        <div style="max-height:150px; overflow-y:auto;">${baItems || photoItems ? (baItems + photoItems) : '<p style="font-size:12px; color:var(--muted);">등록된 사진·비교카드가 없습니다. (안내 문구만 발송)</p>'}</div>
       </div>
+      <div id="atPreviewBox" class="at-preview-box"></div>
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
         <button type="button" class="btn btn-outline" onclick="closeEditModal()">취소</button>
         <button type="button" class="btn btn-kakao" id="atSendBtn" onclick="submitAftercareAlimtalk(${c.id})">💛 시술 후 알림톡 발송</button>
       </div>
     `;
     document.getElementById("editModal").classList.add("open");
+    window.updateAftercarePreview();
   };
 
   window.submitAftercareAlimtalk = async function (cid) {

@@ -522,3 +522,241 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
 .report-photo-item { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: #fff; margin-bottom: 10px; }
 .report-photo-item img { width: 100%; border-radius: 8px; display: block; margin-bottom: 6px; }
 
+/* ================= v3.9.1: 아이폰 iCloud 스타일 캘린더 & 알림톡 개선 ================= */
+.cal-at-badge { cursor: pointer; background: #fff8df; color: #7a5200; border-color: #ecd189; }
+.cal-at-badge.at-ok { background: #e8f6ed; color: #1d6b38; border-color: #a8dab9; }
+.cal-b-talk { background: #fff5cc; color: #6e4e00; border: 1px solid #ead178; }
+
+.cal-mode-seg {
+  display: inline-flex;
+  background: #efeae3;
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+.cal-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--taupe-dark);
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.cal-seg-btn.active {
+  background: #fff;
+  color: var(--taupe-dark);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+}
+
+.cal-ios-wrap {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.cal-ios-wrap.hidden, .cal-wrap.hidden { display: none !important; }
+
+.ios-strip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px 6px;
+  background: #faf8f5;
+}
+.ios-strip-title { font-size: 16px; font-weight: 800; color: var(--taupe-dark); }
+.ios-week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  padding: 6px 8px 10px;
+  background: #faf8f5;
+  border-bottom: 1px solid var(--line);
+}
+.ios-day-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 2px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 10px;
+}
+.ios-day-pill .dow { font-size: 11px; color: var(--muted); font-weight: 700; }
+.ios-day-pill.sun .dow { color: #c0395b; }
+.ios-day-pill.sat .dow { color: #2b6cb0; }
+.ios-day-pill .num {
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; font-weight: 700; color: var(--text);
+}
+.ios-day-pill.today .num { color: #d23044; border: 1.5px solid #d23044; }
+.ios-day-pill.selected .num { background: #8e3140; color: #fff; border-color: #8e3140; }
+.ios-day-pill.today.selected .num { background: #d23044; color: #fff; border-color: #d23044; }
+.ios-day-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--taupe); }
+.ios-day-dot.empty { background: transparent; }
+
+.ios-day-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--taupe-dark);
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ios-allday-bar {
+  padding: 8px 14px;
+  background: #fcfaf7;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+.ios-timeline { position: relative; background: #fff; }
+.ios-hour-row {
+  display: flex;
+  min-height: 58px;
+  border-bottom: 1px solid #f2eee8;
+  position: relative;
+}
+.ios-hour-row:last-child { border-bottom: none; }
+.ios-hour-label {
+  width: 60px;
+  flex-shrink: 0;
+  padding: 8px 8px 0 0;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  background: #faf8f5;
+  border-right: 1px solid #f0ece6;
+}
+.ios-hour-slot {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 10px;
+  display: grid;
+  gap: 6px;
+  cursor: pointer;
+}
+.ios-hour-slot .cal-evt {
+  margin-bottom: 0;
+  padding: 8px 10px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.ios-hour-slot .cal-evt b { font-size: 13px; }
+.ios-now-line {
+  position: absolute;
+  left: 56px; right: 0;
+  height: 2px;
+  background: #e0314b;
+  pointer-events: none;
+  z-index: 3;
+}
+.ios-now-line::before {
+  content: "";
+  position: absolute;
+  left: -4px; top: -3px;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: #e0314b;
+}
+
+.ios-month-dow {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  background: #faf8f5;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 7px 0;
+}
+.ios-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  background: #fff;
+}
+.ios-month-cell {
+  min-height: 62px;
+  border-right: 1px solid #f2eee8;
+  border-bottom: 1px solid #f2eee8;
+  padding: 5px 4px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  background: #fff;
+}
+.ios-month-cell:nth-child(7n) { border-right: none; }
+.ios-month-cell.other-month { opacity: 0.35; }
+.ios-month-cell.selected { background: #fdf5f7; }
+.ios-m-num {
+  width: 26px; height: 26px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700;
+}
+.ios-month-cell.today .ios-m-num { color: #d23044; border: 1.5px solid #d23044; }
+.ios-month-cell.selected .ios-m-num { background: #8e3140; color: #fff; border-color: #8e3140; }
+.ios-m-dots { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; max-width: 100%; }
+.ios-m-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--pink-border); }
+.ios-m-dot.done { background: #2f855a; }
+.ios-m-dot.naver { background: #1976d2; }
+.ios-m-dot.unpaid { background: #e67e22; }
+.ios-m-dot.personal { background: #9e9a94; }
+.ios-month-agenda {
+  padding: 12px 14px;
+  background: #faf8f5;
+  border-top: 1px solid var(--line);
+}
+.ios-month-agenda .cal-evt { padding: 8px 10px; font-size: 13px; border-radius: 8px; }
+
+.at-preview-box {
+  background: #bacee0;
+  border-radius: 10px;
+  padding: 12px;
+  margin-top: 10px;
+}
+.at-preview-card {
+  background: #fff;
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.55;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+}
+.at-preview-head {
+  background: #fee500;
+  color: #3c1e1e;
+  font-weight: 800;
+  padding: 6px 10px;
+  font-size: 11px;
+}
+.at-preview-body { padding: 10px; white-space: pre-wrap; color: #222; }
+.at-preview-btn {
+  border-top: 1px solid #eee;
+  text-align: center;
+  padding: 8px;
+  font-weight: 700;
+  color: #2b5b9e;
+  background: #fafafa;
+}
+
+@media (max-width: 768px) {
+  .main-area { padding: 14px 12px 76px; }
+  .page-head h2 { font-size: 19px; }
+}
+
+
