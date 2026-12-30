@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.8.10 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.9.0 핵심 로직
 (function () {
-  const APP_VERSION = "3.8.10";
+  const APP_VERSION = "3.9.0";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -970,6 +970,7 @@
         const msg = renderTomorrowSmsText(tomorrow, ev.startTime);
         tomorrowSmsMessages.push(msg);
         const smsHref = buildSmsHref(phone, msg);
+        const canAlimtalk = Boolean(phone && phone !== "연락처 미등록");
         return `
         <div class="visit-row" style="flex-wrap:wrap;">
           <div style="flex:1; min-width:190px;">
@@ -977,6 +978,7 @@
             <span style="font-size:12px; color:var(--muted);">${phone ? escapeHtml(phone) : "연락처 미등록"}${matches.length > 1 ? ` (동명이인 ${matches.length}명)` : ""}</span>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${canAlimtalk ? `<button type="button" class="btn btn-sm btn-kakao" onclick="sendTomorrowAlimtalkOne(${idx}, this)">💛 알림톡</button>` : ""}
             ${smsHref ? `<a class="btn btn-sm" style="text-decoration:none;" href="${smsHref}">💬 문자 보내기</a>` : ""}
             <button type="button" class="btn btn-sm btn-kakao" onclick="shareTomorrowKakao(${idx}, this)">💛 카톡 보내기</button>
             <button type="button" class="btn btn-sm btn-outline" onclick="copyTextMsg(${idx})">📋 문구 복사</button>
@@ -988,7 +990,8 @@
     document.getElementById("tomorrowSmsBody").innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
         <h3>📩 내일(${formatKoreanDate(tomorrow)}) 예약 안내 (${list.length}건)</h3>
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-kakao" onclick="sendTomorrowAlimtalkBatch(this)">💛 내일 예약 알림톡 일괄 발송</button>
           <button type="button" class="btn btn-sm btn-outline" onclick="toggleSmsTplBox()">✏️ 안내 문구 수정</button>
           <button type="button" class="btn btn-sm btn-outline" onclick="closeTomorrowSmsModal()">닫기</button>
         </div>
@@ -1072,6 +1075,10 @@
     }
 
     const cleanDesc = String(ev.desc || "").replace(/\s*\[CID:\d+\]/g, "").trim();
+    const firstCustWithPhone = matches.find((m) => m.phone && m.phone !== "연락처 미등록");
+    const alimtalkBtn = firstCustWithPhone
+      ? `<button type="button" class="btn btn-sm btn-kakao" onclick="sendEventBookingAlimtalk('${escapeHtml(ev.id)}', ${firstCustWithPhone.id}, this)">💛 예약확정 알림톡</button>`
+      : "";
     document.getElementById("eventDetailBody").innerHTML = `
       <h3 style="margin-bottom:8px;">📅 ${escapeHtml(ev.title)}</h3>
       <p style="font-size:13px; color:var(--muted); margin-bottom:12px;">
@@ -1080,8 +1087,9 @@
       </p>
       ${cleanDesc ? `<div style="background:#faf8f5; border:1px solid var(--line); padding:10px; border-radius:8px; font-size:13px; margin-bottom:14px;">${escapeHtml(cleanDesc)}</div>` : ""}
       <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:space-between; align-items:center;">
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button class="btn btn-sm btn-outline" onclick="openEditICloudEvent('${escapeHtml(ev.id)}')">✏️ 일정 수정</button>
+          ${alimtalkBtn}
           <button class="btn btn-sm btn-danger" onclick="deleteICloudEvent('${escapeHtml(ev.id)}')">🗑 삭제</button>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -1482,6 +1490,8 @@
     document.getElementById("bkHour").value = hourNum || 11;
     document.getElementById("bkMin").value = "00";
     document.getElementById("bkDur").value = "60";
+    const bkChk = document.getElementById("bkSendAlimtalk");
+    if (bkChk) bkChk.checked = false;
     document.getElementById("bookingModal").classList.add("open");
   };
 
@@ -1505,6 +1515,8 @@
     document.getElementById("bkMin").value = Number(ev.minute || 0) >= 30 ? "30" : "00";
     const durOpt = [60, 90, 120].includes(Number(ev.durationMin)) ? String(ev.durationMin) : "60";
     document.getElementById("bkDur").value = durOpt;
+    const bkChk = document.getElementById("bkSendAlimtalk");
+    if (bkChk) bkChk.checked = false;
     document.getElementById("bookingModal").classList.add("open");
   };
 
@@ -1597,9 +1609,31 @@
           source: "icloud"
         });
       }
+      const shouldSendAt = Boolean(document.getElementById("bkSendAlimtalk") && document.getElementById("bkSendAlimtalk").checked);
+      const savedCustId = selectedBookingCustId;
       closeBookingModal();
       renderCalendar();
       setTimeout(() => syncICloudEvents(false), 1200);
+      if (shouldSendAt) {
+        const matchedCust = savedCustId
+          ? state.customers.find((x) => x.id === savedCustId)
+          : state.customers.find((x) => String(x.name || "").replace(/\s+/g, "") === name.split(/\s+/)[0].replace(/\s+/g, "") && x.phone && x.phone !== "연락처 미등록");
+        if (matchedCust && matchedCust.phone && matchedCust.phone !== "연락처 미등록") {
+          const atRes = await apiSendAlimtalk({
+            kind: "booking",
+            phone: matchedCust.phone,
+            customerName: matchedCust.name,
+            variables: {
+              "#{고객명}": matchedCust.name,
+              "#{예약일시}": `${formatKoreanDate(date)} ${startTime}`,
+              "#{시술명}": titleExtra || "맞춤 관리"
+            }
+          });
+          alert(atRes.ok ? `💛 ${matchedCust.name}님께 예약 확정 알림톡을 발송했습니다!` : `예약은 저장되었으나 알림톡 발송 안내:\n${atRes.error || "발송 실패"}`);
+        } else {
+          alert("예약은 저장되었으나, 고객 연락처가 등록되어 있지 않아 알림톡을 보내지 못했습니다.");
+        }
+      }
     } catch (err) {
       alert("iCloud 저장 실패: " + (err.message || err));
     } finally {
@@ -2435,6 +2469,7 @@
           <span class="badge ${c.photo_consent ? "b-ok" : "b-no"}">사진동의: ${c.photo_consent ? "예" : "아니오"}</span>
           ${c.phone && c.phone !== "연락처 미등록" ? `<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="tel:${escapeHtml(String(c.phone).replace(/[^0-9+]/g, ""))}">📞 전화</a>` : ""}
           ${buildSmsHref(c.phone, `안녕하세요 ${c.name}님, 아미뷰티센터입니다 :)`) ? `<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="${buildSmsHref(c.phone, `안녕하세요 ${c.name}님, 아미뷰티센터입니다 :)`)}">💬 문자</a>` : ""}
+          ${c.phone && c.phone !== "연락처 미등록" ? `<button type="button" class="btn btn-sm btn-kakao" onclick="openAftercareAlimtalkModal(${c.id})">💛 시술후 알림톡</button>` : ""}
           <button type="button" class="btn btn-sm" onclick="openBookingModalForCust(${c.id})">📅 다음 예약</button>
           <button type="button" class="btn btn-sm btn-outline" onclick="openEditCustModal(${c.id})">✏️ 정보 수정</button>
           <button type="button" class="btn btn-sm btn-danger" onclick="deleteCustomer(${c.id})">🗑 고객 삭제</button>
@@ -2634,6 +2669,7 @@
         </div>
       </div>
     `;
+    renderAlimtalkPanel();
   }
 
   window.onRecTypeChange = function () {
@@ -4043,6 +4079,7 @@
         <button type="button" class="btn btn-outline" onclick="stepPhotoViewer(1)">다음 ▶</button>
       </div>
     `;
+    renderAlimtalkPanel();
   }
 
   window.togglePhotoZoom = function () {
@@ -4673,6 +4710,7 @@
         </div>
       </div>
     `;
+    renderAlimtalkPanel();
   }
 
   window.scrollToUnpaidLedger = function () {
@@ -4750,6 +4788,298 @@
     renderChartView();
     if (loginRole === "admin") renderSalesAndFollowup();
     setDiagramMode("pen");
+  }
+
+  // ================= v3.9.0: 카카오 알림톡 자동화 & 전후사진 보안 리포트 =================
+  async function apiSendAlimtalk(payload) {
+    try {
+      const res = await fetch(`${ICLOUD_API_BASE}/alimtalk/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: API_PIN, ...payload })
+      });
+      return await res.json();
+    } catch (err) {
+      return { ok: false, error: err.message || String(err) };
+    }
+  }
+
+  window.sendEventBookingAlimtalk = async function (evId, custId, btnEl) {
+    const ev = icloudEvents.find((e) => e.id === evId);
+    const c = state.customers.find((x) => x.id === custId);
+    if (!ev || !c || !c.phone) return;
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "발송 중..."; }
+    const cleanProg = String(ev.desc || "").replace(/\s*\[CID:\d+\]/g, "").replace(/^담당:\s*[^/]+\/?\s*/, "").trim() || ev.title || "맞춤 관리";
+    const res = await apiSendAlimtalk({
+      kind: "booking",
+      phone: c.phone,
+      customerName: c.name,
+      variables: {
+        "#{고객명}": c.name,
+        "#{예약일시}": `${formatKoreanDate(ev.date)} ${ev.startTime || ""}`.trim(),
+        "#{시술명}": cleanProg
+      }
+    });
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = "💛 예약확정 알림톡"; }
+    alert(res.ok ? `💛 ${c.name}님께 예약 확정 알림톡을 발송했습니다!` : `알림톡 발송 안내:\n${res.error || "발송 실패"}`);
+  };
+
+  window.sendTomorrowAlimtalkOne = async function (idx, btnEl) {
+    const tomorrow = todayISO(1);
+    const list = icloudEvents.filter((e) => e.date === tomorrow && !e.allDay).sort((a, b) => (a.startTime || "").localeCompare(b.startTime || ""));
+    const ev = list[idx];
+    if (!ev) return;
+    const matches = findCustomersForEvent(ev);
+    const cust = matches.find((c) => c.phone && c.phone !== "연락처 미등록");
+    if (!cust) { alert("연락처가 등록되지 않은 고객입니다."); return; }
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "발송중..."; }
+    const res = await apiSendAlimtalk({
+      kind: "remind",
+      phone: cust.phone,
+      customerName: cust.name,
+      variables: {
+        "#{고객명}": cust.name,
+        "#{예약일시}": `${formatKoreanDate(tomorrow)} ${ev.startTime || ""}`.trim(),
+        "#{시술명}": ev.title || "맞춤 관리"
+      }
+    });
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = "💛 알림톡"; }
+    alert(res.ok ? `💛 ${cust.name}님께 내일 예약 알림톡을 발송했습니다!` : `알림톡 발송 안내:\n${res.error || "발송 실패"}`);
+  };
+
+  window.sendTomorrowAlimtalkBatch = async function (btnEl) {
+    if (!confirm("내일 예약된 고객(연락처 등록 완료)에게 방문 하루 전 알림톡을 일괄 발송할까요?\n(이미 발송된 고객은 자동으로 건너뜁니다.)")) return;
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "일괄 발송 중..."; }
+    try {
+      const res = await fetch(`${ICLOUD_API_BASE}/alimtalk/remind-tomorrow`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: API_PIN, dryRun: false })
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "실패");
+      const errTxt = (data.errors && data.errors.length) ? `\n\n[안내/미발송]\n${data.errors.join("\n")}` : "";
+      alert(`내일 예약 알림톡 처리 완료\n• 대상: ${data.targetCount}명\n• 발송 완료: ${data.sentCount}건\n• 중복 건너뜀: ${data.skippedCount}건${errTxt}`);
+    } catch (err) {
+      alert("일괄 발송 오류: " + (err.message || err));
+    } finally {
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = "💛 내일 예약 알림톡 일괄 발송"; }
+    }
+  };
+
+  const AFTERCARE_PRESETS = {
+    "리프팅·티리온": "당일 사우나·찜질방·격한 운동·음주는 피해 주시고, 미온수 세안 후 보습·재생크림과 자외선 차단제를 충분히 발라 주세요.",
+    "플라즈마": "시술 후 48시간 음주·흡연·사우나·수영을 피하시고, 미세 딱지·각질은 억지로 떼지 마세요. 수분·재생크림과 선크림을 꼭 발라 주세요.",
+    "피부·물광": "당일 자극적인 각질제거·스크럽은 피하시고, 수분 진정팩과 보습크림을 듬뿍 발라 주시면 광채가 오래 유지됩니다.",
+    "바디 슬림": "관리 후 2~3일간 따뜻한 물(하루 1.5L 이상)을 충분히 드시고, 당일 과식·음주·격한 사우나는 피해 주세요."
+  };
+
+  window.applyAftercarePreset = function (key) {
+    const ta = document.getElementById("atAftercareNote");
+    if (ta && AFTERCARE_PRESETS[key]) ta.value = AFTERCARE_PRESETS[key];
+  };
+
+  window.openAftercareAlimtalkModal = function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const latestVisit = (c.visits || [])[0];
+    const defaultProg = (latestVisit && latestVisit.name) ? latestVisit.name : "아미뷰티 1:1 맞춤 관리";
+    const remCnt = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
+    const prepaid = Number(c.prepaid || 0);
+    const remParts = [];
+    if (remCnt > 0) remParts.push(`회원권 잔여 ${remCnt}회`);
+    if (prepaid > 0) remParts.push(`선불액 ${prepaid.toLocaleString()}원`);
+    const defaultRem = remParts.length ? remParts.join(" · ") : "일반 1회 관리 완료";
+
+    const baItems = (c.ba_cards || []).slice(0, 6).map((b, i) => `
+      <label style="display:flex; align-items:center; gap:8px; padding:6px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer;">
+        <input type="checkbox" class="at-photo-chk" value="${escapeHtml(b.url)}" ${i === 0 ? "checked" : ""} />
+        <img src="${escapeHtml(b.url)}" style="width:44px; height:44px; object-fit:cover; border-radius:6px;" />
+        <span style="font-size:12px;"><b>[비교카드]</b> ${escapeHtml(b.prog || "")} (${escapeHtml(b.date || "")})</span>
+      </label>`).join("");
+    const photoItems = (c.photos || []).slice(0, 6).map((p) => `
+      <label style="display:flex; align-items:center; gap:8px; padding:6px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer;">
+        <input type="checkbox" class="at-photo-chk" value="${escapeHtml(p.url)}" />
+        <img src="${escapeHtml(p.url)}" style="width:44px; height:44px; object-fit:cover; border-radius:6px;" />
+        <span style="font-size:12px;">[${escapeHtml(p.tag || "사진")}] ${escapeHtml(p.angle || "")} (${escapeHtml(p.date || "")})</span>
+      </label>`).join("");
+
+    const presetBtns = Object.keys(AFTERCARE_PRESETS).map((k) =>
+      `<button type="button" class="quick-treat-chip" onclick="applyAftercarePreset('${escapeHtml(k)}')">${escapeHtml(k)}</button>`
+    ).join("");
+
+    document.getElementById("editModalBody").innerHTML = `
+      <h3 style="margin-bottom:10px;">💛 ${escapeHtml(c.name)}님 시술 후 알림톡 발송</h3>
+      <div class="field"><label>오늘 받으신 관리명</label><input type="text" id="atProgInput" value="${escapeHtml(defaultProg)}" /></div>
+      <div class="field">
+        <label>시술 후 주의사항 (버튼 클릭 시 자동 입력)</label>
+        <div class="quick-treat-chips" style="margin-bottom:6px;">${presetBtns}</div>
+        <textarea id="atAftercareNote" rows="3">${escapeHtml(AFTERCARE_PRESETS["리프팅·티리온"])}</textarea>
+      </div>
+      <div class="field"><label>회원권 / 잔여 안내</label><input type="text" id="atRemInput" value="${escapeHtml(defaultRem)}" /></div>
+      <div class="field">
+        <label>전후사진 보안 리포트 첨부 (선택 시 휴대폰 뒷 4자리 잠금 링크 생성)</label>
+        <div style="max-height:170px; overflow-y:auto;">${baItems || photoItems ? (baItems + photoItems) : '<p style="font-size:12px; color:var(--muted);">등록된 사진·비교카드가 없습니다. (안내 문구만 발송)</p>'}</div>
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button type="button" class="btn btn-outline" onclick="closeEditModal()">취소</button>
+        <button type="button" class="btn btn-kakao" id="atSendBtn" onclick="submitAftercareAlimtalk(${c.id})">💛 시술 후 알림톡 발송</button>
+      </div>
+    `;
+    document.getElementById("editModal").classList.add("open");
+  };
+
+  window.submitAftercareAlimtalk = async function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c || !c.phone) return;
+    const prog = (document.getElementById("atProgInput").value || "").trim() || "맞춤 관리";
+    const note = (document.getElementById("atAftercareNote").value || "").trim() || "보습과 자외선 차단에 신경 써 주세요.";
+    const rem = (document.getElementById("atRemInput").value || "").trim() || "일반 관리 완료";
+    const photoUrls = Array.from(document.querySelectorAll(".at-photo-chk:checked")).map((el) => el.value);
+    const btn = document.getElementById("atSendBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "발송 중..."; }
+    const res = await apiSendAlimtalk({
+      kind: "aftercare",
+      phone: c.phone,
+      customerName: c.name,
+      prog,
+      aftercareNote: note,
+      photoUrls,
+      variables: {
+        "#{고객명}": c.name,
+        "#{시술명}": prog,
+        "#{주의사항}": note,
+        "#{잔여안내}": rem
+      }
+    });
+    if (btn) { btn.disabled = false; btn.textContent = "💛 시술 후 알림톡 발송"; }
+    if (res.ok) {
+      closeEditModal();
+      const linkInfo = res.reportCode ? `\n\n[전후사진 보안 링크]\nhttps://tion2233-ctrl.github.io/ami-beauty-crm/?report=${res.reportCode}` : "";
+      alert(`💛 ${c.name}님께 시술 후 알림톡을 발송했습니다!${linkInfo}`);
+    } else {
+      alert(`알림톡 발송 안내:\n${res.error || "발송 실패"}`);
+    }
+  };
+
+  window.renderAlimtalkPanel = async function () {
+    const box = document.getElementById("alimtalkPanelBox");
+    if (!box) return;
+    try {
+      const res = await fetch(`${ICLOUD_API_BASE}/alimtalk/status?pin=${encodeURIComponent(API_PIN)}`);
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "조회 실패");
+      const totalCash = Number(data.balance || 0) + Number(data.point || 0);
+      const tplsHtml = (data.templates || []).map((t) => {
+        const st = t.status || "UNKNOWN";
+        const badge = st === "APPROVED"
+          ? `<span class="at-badge-ok">✅ 승인완료</span>`
+          : (st === "REJECTED" ? `<span class="at-badge-err">❌ 반려</span>` : `<span class="at-badge-wait">⏳ 카카오 검수중</span>`);
+        return `<div class="at-tpl-row"><span><b>${escapeHtml(t.name)}</b> <small style="color:var(--muted);">(${escapeHtml(t.templateId)})</small></span>${badge}</div>`;
+      }).join("");
+      const autoOn = Boolean(data.settings && data.settings.autoRemindEnabled);
+      const logsHtml = (data.logs || []).slice(0, 10).map((l) => `
+        <tr>
+          <td>${escapeHtml(l.at || "")}</td>
+          <td>${escapeHtml(l.kind || "")}</td>
+          <td>${escapeHtml(l.customerName || "")}</td>
+          <td>${escapeHtml(l.phone || "")}</td>
+          <td>${l.ok ? '<span class="at-badge-ok">성공</span>' : `<span class="at-badge-err" title="${escapeHtml(l.error || "")}">실패</span>`}</td>
+        </tr>`).join("");
+
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <h3 style="margin:0;">💛 카카오 알림톡 연동 현황 (솔라피)</h3>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <span style="font-size:13px; font-weight:700; color:var(--taupe-dark);">잔액/포인트: ${totalCash.toLocaleString()}원</span>
+            <button type="button" class="btn btn-sm btn-outline" onclick="renderAlimtalkPanel()">🔄 상태 새로고침</button>
+          </div>
+        </div>
+        <div style="border:1px solid var(--line); border-radius:10px; background:#faf8f5; margin-bottom:12px;">
+          ${tplsHtml || '<p style="padding:10px; font-size:12px; color:var(--muted);">등록된 템플릿을 확인 중입니다.</p>'}
+        </div>
+        <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; margin-bottom:12px; cursor:pointer;">
+          <input type="checkbox" ${autoOn ? "checked" : ""} onchange="toggleAutoRemindSetting(this.checked)" style="width:16px; height:16px;" />
+          매일 오후 6시(18:00) 내일 예약 고객에게 [방문 하루 전 알림톡] 자동 발송
+        </label>
+        <div class="sales-table-wrap" style="max-height:220px;">
+          <table class="sales-table">
+            <thead><tr><th>발송시각</th><th>종류</th><th>고객명</th><th>연락처</th><th>결과</th></tr></thead>
+            <tbody>${logsHtml || '<tr><td colspan="5" style="text-align:center; color:var(--muted); padding:14px;">아직 알림톡 발송 내역이 없습니다.</td></tr>'}</tbody>
+          </table>
+        </div>
+      `;
+    } catch (err) {
+      box.innerHTML = `<p style="font-size:13px; color:#b52b4f;">알림톡 상태 조회 실패: ${escapeHtml(err.message || err)}</p>`;
+    }
+  };
+
+  window.toggleAutoRemindSetting = async function (enabled) {
+    try {
+      const res = await fetch(`${ICLOUD_API_BASE}/alimtalk/settings`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: API_PIN, autoRemindEnabled: Boolean(enabled) })
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "저장 실패");
+    } catch (err) {
+      alert("자동 발송 설정 저장 실패: " + (err.message || err));
+    }
+  };
+
+  const REPORT_CODE = new URLSearchParams(window.location.search).get("report");
+  window.verifyPhotoReport = async function () {
+    const inp = document.getElementById("reportLast4Input");
+    const last4 = (inp ? inp.value : "").replace(/\D/g, "");
+    if (last4.length !== 4) {
+      alert("휴대폰 번호 뒷 4자리를 정확히 입력해 주세요.");
+      return;
+    }
+    const btn = document.getElementById("reportVerifyBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "확인 중..."; }
+    try {
+      const res = await fetch(`${ICLOUD_API_BASE}/report/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: REPORT_CODE || "", last4 })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.detail || data.error || "확인 실패");
+      document.getElementById("reportLockBox").classList.add("hidden");
+      document.getElementById("reportLockMsg").textContent = `${data.customerName || "고객"}님의 맞춤 관리 리포트입니다.`;
+      const photosHtml = (data.photoUrls || []).map((u, idx) => `
+        <div class="report-photo-item">
+          <img src="${escapeHtml(u)}" alt="관리 사진 ${idx + 1}" />
+          <a class="btn btn-sm btn-outline" href="${escapeHtml(u)}" download="amibeauty_report_${idx + 1}.jpg" style="text-decoration:none;">⬇️ 고화질 저장</a>
+        </div>`).join("");
+      const box = document.getElementById("reportContentBox");
+      box.innerHTML = `
+        <div class="report-section">
+          <b>■ 받으신 관리:</b> ${escapeHtml(data.prog || "-")}<br />
+          <b>■ 시술 후 주의사항:</b><br />
+          <span style="white-space:pre-wrap;">${escapeHtml(data.aftercareNote || "-")}</span>
+        </div>
+        ${photosHtml || '<p style="font-size:13px; color:var(--muted); text-align:center;">첨부된 사진이 없습니다.</p>'}
+        <p style="font-size:11px; color:var(--muted); text-align:center; margin-top:8px;">개인정보 보호를 위해 생성일로부터 14일 후 자동 만료됩니다.</p>
+      `;
+      box.classList.remove("hidden");
+    } catch (err) {
+      alert(err.message || err);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "내 관리 리포트 열기"; }
+    }
+  };
+
+  if (REPORT_CODE) {
+    document.getElementById("loginScreen").classList.add("hidden");
+    document.getElementById("appShell").classList.add("hidden");
+    document.getElementById("reportScreen").classList.remove("hidden");
+    if (REPORT_CODE === "none") {
+      document.getElementById("reportLockMsg").textContent = "첨부된 전후사진이 없는 일반 시술 안내입니다.";
+      document.getElementById("reportLockBox").classList.add("hidden");
+    }
+    return;
   }
 
   // 30일 자동 로그인 복원

@@ -508,3 +508,17 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
 .btn-debt:hover { background: #961e3e; }
 .stat-box-debt { background: #fff5f7 !important; border-color: #f0b6c3 !important; }
 .stat-box-debt b { color: #b52b4f !important; }
+
+/* ================= v3.9.0: 카카오 알림톡 & 전후사진 보안 리포트 ================= */
+.at-badge-ok { background: #e2f3e8; color: #1d6b38; border: 1px solid #9fd4b2; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.at-badge-wait { background: #fff5dc; color: #8a5a00; border: 1px solid #ebd18a; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.at-badge-err { background: #fde8ec; color: #b52b4f; border: 1px solid #f4b7c4; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.at-tpl-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); gap: 8px; flex-wrap: wrap; }
+.at-tpl-row:last-child { border-bottom: none; }
+.report-card { max-width: 560px !important; width: 92% !important; text-align: left; }
+.report-card .login-logo, .report-card h1, .report-card > p { text-align: center; display: block; margin-left: auto; margin-right: auto; }
+.report-content { margin-top: 14px; }
+.report-section { background: #faf8f5; border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; font-size: 13px; line-height: 1.7; }
+.report-photo-item { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: #fff; margin-bottom: 10px; }
+.report-photo-item img { width: 100%; border-radius: 8px; display: block; margin-bottom: 6px; }
+

@@ -6,13 +6,26 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.8.10" />
+  <link rel="stylesheet" href="app.css?v=3.9.0" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
   <div id="updateBanner" class="update-banner hidden">
     <span id="updateBannerText">🔄 새 버전이 업데이트되었습니다! 눌러서 최신 화면을 적용하세요.</span>
     <button type="button" class="btn btn-sm" onclick="applyAppUpdate()">지금 바로 업데이트</button>
+  </div>
+  <!-- ================= 고객 전용 전후사진 보안 리포트 (v3.9.0) ================= -->
+  <div id="reportScreen" class="login-screen hidden">
+    <div class="login-card report-card">
+      <img src="assets/logo_dark.jpg" alt="아미뷰티" class="login-logo" />
+      <h1>아미뷰티센터 관리 리포트</h1>
+      <p id="reportLockMsg">본인 확인을 위해 휴대폰 번호 뒷 4자리를 입력해 주세요.</p>
+      <div id="reportLockBox">
+        <input type="password" id="reportLast4Input" class="pin-input" inputmode="numeric" maxlength="4" placeholder="휴대폰 뒷 4자리" onkeydown="if(event.key==='Enter') verifyPhotoReport()" />
+        <button type="button" class="btn-full" id="reportVerifyBtn" onclick="verifyPhotoReport()">내 관리 리포트 열기</button>
+      </div>
+      <div id="reportContentBox" class="report-content hidden"></div>
+    </div>
   </div>
   <!-- ================= 로그인 잠금 화면 ================= -->
   <div id="loginScreen" class="login-screen">
@@ -34,7 +47,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.8.7</span>
+            <span>CLOUD EDITION v3.9.0</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -262,6 +275,9 @@
       <section id="view-settings" class="tab-view">
         <div class="page-head"><h2>일/월 매출 정산 · 세무 장부 · 설정</h2></div>
         <div id="salesSummaryBox" class="card"></div>
+        <div id="alimtalkPanelBox" class="card">
+          <p style="font-size:13px; color:var(--muted);">💛 카카오 알림톡 상태 불러오는 중...</p>
+        </div>
 
         <div class="card">
           <h3 style="margin-bottom:10px;">관리자(원장님) / 직원 비밀번호(PIN) 변경</h3>
@@ -338,6 +354,10 @@
           <option value="강다영 부원장">강다영 부원장</option>
         </select>
       </div>
+      <label id="bkAlimtalkWrap" style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; color:#5a4100; background:#fff9e6; border:1px solid #f0dc9c; padding:10px 12px; border-radius:8px; margin-top:4px; cursor:pointer;">
+        <input type="checkbox" id="bkSendAlimtalk" style="width:16px; height:16px;" />
+        💛 저장과 동시에 고객 카톡으로 [예약 확정 알림톡] 발송
+      </label>
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
         <button class="btn btn-outline" onclick="closeBookingModal()">취소</button>
         <button class="btn" id="bkSaveBtn" onclick="saveBooking()">iCloud에 바로 저장</button>
@@ -382,7 +402,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.8.10"></script>
-  <script src="app.js?v=3.8.10"></script>
+  <script src="menu-data.js?v=3.9.0"></script>
+  <script src="app.js?v=3.9.0"></script>
 </body>
 </html>
