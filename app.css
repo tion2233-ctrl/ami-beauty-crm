@@ -629,12 +629,13 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
 }
 .ios-hour-row:last-child { border-bottom: none; }
 .ios-hour-label {
-  width: 62px;
+  width: 68px;
   flex-shrink: 0;
   padding: 8px 8px 0 0;
   text-align: right;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--muted);
   background: #faf8f5;
   border-right: 1px solid #f0ece6;
@@ -900,10 +901,10 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
 }
 .ios-month-scroll {
   position: relative;
-  height: calc(100vh - 180px);
-  height: calc(100dvh - 180px);
-  max-height: calc(100vh - 180px);
-  max-height: calc(100dvh - 180px);
+  height: calc(100vh - 208px);
+  height: calc(100dvh - 208px);
+  max-height: calc(100vh - 208px);
+  max-height: calc(100dvh - 208px);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   background: #fff;
@@ -948,13 +949,13 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   #view-calendar .cal-ios-wrap { border-radius: 12px; }
   .ios-month-cell { min-height: 82px; }
   .ios-month-grid[data-weeks="5"] .ios-month-cell {
-    min-height: clamp(88px, calc((100dvh - 224px) / 5), 130px);
+    min-height: clamp(82px, calc((100dvh - 252px) / 5), 124px);
   }
   .ios-month-grid[data-weeks="6"] .ios-month-cell {
-    min-height: clamp(74px, calc((100dvh - 224px) / 6), 108px);
+    min-height: clamp(70px, calc((100dvh - 252px) / 6), 104px);
   }
   .ios-month-grid[data-weeks="4"] .ios-month-cell {
-    min-height: clamp(104px, calc((100dvh - 224px) / 4), 144px);
+    min-height: clamp(98px, calc((100dvh - 252px) / 4), 138px);
   }
 }
 
