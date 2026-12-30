@@ -16,6 +16,7 @@
   let calMonthOffset = 0;
   let calMonthRange = { start: -2, end: 5 };
   let calMonthNeedScroll = true;
+  let calMonthSavedScrollTop = null;
   let calAtBadgeState = { text: "", ok: false };
   let calSwipeBound = false;
   let calLongPressBound = false;
@@ -1222,25 +1223,41 @@
   function setupMonthScrollObserver() {
     const scroller = document.getElementById("iosMonthScroll");
     if (!scroller) return;
+    const syncTitle = () => {
+      const titleEl = document.getElementById("iosTopMonthTitle");
+      if (!titleEl) return;
+      const topY = scroller.getBoundingClientRect().top + 48;
+      const banners = scroller.querySelectorAll(".ios-m-banner");
+      let activeLabel = "";
+      banners.forEach((b) => {
+        const rect = b.getBoundingClientRect();
+        if (rect.height > 0 && rect.top <= topY) {
+          activeLabel = b.getAttribute("data-month-label") || "";
+        }
+      });
+      if (activeLabel) titleEl.textContent = activeLabel;
+    };
+
     if (calMonthNeedScroll) {
       calMonthNeedScroll = false;
       const now = new Date();
       const targetYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
       const anchor = scroller.querySelector(`[data-month-anchor="${targetYm}"]`);
-      if (anchor) anchor.scrollIntoView({ block: "start" });
+      if (anchor) {
+        requestAnimationFrame(() => {
+          scroller.scrollTop = Math.max(0, anchor.offsetTop - scroller.offsetTop);
+          calMonthSavedScrollTop = scroller.scrollTop;
+          syncTitle();
+        });
+      }
+    } else if (calMonthSavedScrollTop !== null) {
+      scroller.scrollTop = calMonthSavedScrollTop;
+      syncTitle();
     }
+
     scroller.addEventListener("scroll", () => {
-      const titleEl = document.getElementById("iosTopMonthTitle");
-      if (!titleEl) return;
-      const topY = scroller.getBoundingClientRect().top + 40;
-      const banners = scroller.querySelectorAll(".ios-m-banner");
-      let activeLabel = "";
-      banners.forEach((b) => {
-        if (b.getBoundingClientRect().top <= topY) {
-          activeLabel = b.getAttribute("data-month-label") || "";
-        }
-      });
-      if (activeLabel) titleEl.textContent = activeLabel;
+      calMonthSavedScrollTop = scroller.scrollTop;
+      syncTitle();
     }, { passive: true });
   }
 
