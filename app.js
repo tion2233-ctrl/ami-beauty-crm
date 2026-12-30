@@ -14,7 +14,7 @@
   let calViewMode = window.innerWidth <= 768 ? "month" : "week"; // day | week | month
   let selectedCalDate = todayISO(0);
   let calMonthOffset = 0;
-  let calMonthRange = { start: -2, end: 5 };
+  let calMonthRange = { start: 0, end: 5 };
   let calMonthNeedScroll = true;
   let calMonthSavedScrollTop = null;
   let calAtBadgeState = { text: "", ok: false };
