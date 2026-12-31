@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.9.7 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.9.8 핵심 로직
 (function () {
-  const APP_VERSION = "3.9.7";
+  const APP_VERSION = "3.9.8";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -5652,7 +5652,10 @@
     ].join("\n");
     box.innerHTML = `
       <div class="at-preview-card">
-        <div class="at-preview-head">💛 카톡 알림톡 미리보기</div>
+        <div class="at-preview-head" style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <span>💛 카톡 알림톡 미리보기</span>
+          <button type="button" class="btn btn-sm btn-outline" style="padding:2px 8px; font-size:11px;" onclick="copyAftercareMsgOnly(this)">📋 문구만 복사</button>
+        </div>
         <div class="at-preview-body">${escapeHtml(msg)}</div>
         ${hasPhoto ? '<div class="at-preview-btn">내 관리 사진 확인하기</div>' : ""}
       </div>`;
@@ -5693,11 +5696,14 @@
     const defaultRem = remParts.length ? remParts.join(" · ") : "일반 1회 관리 완료";
 
     const photoItems = (c.photos || []).slice(0, 20).map((p) => `
-      <label style="display:flex; align-items:center; gap:8px; padding:6px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer;">
-        <input type="checkbox" class="at-photo-chk" value="${escapeHtml(p.url)}" ${selectedPhotoIds.has(p.id) ? "checked" : ""} onchange="updateAftercarePreview()" />
-        <img src="${escapeHtml(p.url)}" style="width:44px; height:44px; object-fit:cover; border-radius:6px;" />
-        <span style="font-size:12px;">고객 사진 (${escapeHtml(p.date || "")})</span>
-      </label>`).join("");
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px;">
+        <label style="display:flex; align-items:center; gap:8px; flex:1; min-width:0; cursor:pointer; margin:0;">
+          <input type="checkbox" class="at-photo-chk" value="${escapeHtml(p.url)}" ${selectedPhotoIds.has(p.id) ? "checked" : ""} onchange="updateAftercarePreview()" />
+          <img src="${escapeHtml(p.url)}" style="width:44px; height:44px; object-fit:cover; border-radius:6px; flex-shrink:0;" />
+          <span style="font-size:12px;">고객 사진 (${escapeHtml(p.date || "")})</span>
+        </label>
+        <button type="button" class="btn btn-sm btn-outline" style="flex-shrink:0; font-size:11px; padding:4px 8px;" onclick="copyImageToClipboard('${escapeHtml(p.url)}', this)">📋 사진 복사</button>
+      </div>`).join("");
 
     const presetBtns = Object.keys(presets).map((k) =>
       `<button type="button" class="quick-treat-chip" onclick="applyAftercarePreset('${escapeHtml(k)}')">${escapeHtml(k)}</button>`
@@ -5743,20 +5749,13 @@
 
   let pendingMyKakaoFiles = null;
   let pendingMyKakaoKey = "";
-  let pendingMyKakaoMsg = "";
 
-  window.shareAftercareToMyKakao = async function (cid) {
-    const c = state.customers.find((x) => x.id === cid);
-    if (!c) return;
+  function buildAftercareShareText(custName) {
     const prog = (document.getElementById("atProgInput")?.value || "").trim() || "맞춤 관리";
     const note = (document.getElementById("atAftercareNote")?.value || "").trim() || "보습과 자외선 차단에 신경 써 주세요.";
     const rem = (document.getElementById("atRemInput")?.value || "").trim() || "일반 관리 완료";
-    const custPhotoUrls = Array.from(document.querySelectorAll(".at-photo-chk:checked")).map((el) => el.value);
-    const guideUrls = Array.from(selectedAftercareGuideUrls);
-    const allUrls = [...custPhotoUrls, ...guideUrls];
-
-    const msg = [
-      `안녕하세요, ${c.name || "고객"}님 :)`,
+    return [
+      `안녕하세요, ${custName || "고객"}님 :)`,
       "오늘 아미뷰티센터를 방문해 주셔서 감사합니다.",
       "",
       `■ 오늘 받으신 관리 : ${prog}`,
@@ -5768,6 +5767,75 @@
       "궁금한 점이 있으시면 언제든 편하게 연락 주세요!",
       "☎ 010-9956-7972"
     ].join("\n");
+  }
+
+  async function urlToPngBlob(url) {
+    const resp = await fetch(url, { mode: "cors" });
+    if (!resp.ok) throw new Error("사진을 불러오지 못했습니다.");
+    const blob = await resp.blob();
+    const objUrl = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = objUrl;
+      });
+      const cv = document.createElement("canvas");
+      cv.width = img.naturalWidth || img.width;
+      cv.height = img.naturalHeight || img.height;
+      cv.getContext("2d").drawImage(img, 0, 0);
+      return await new Promise((resolve, reject) => {
+        cv.toBlob((b) => (b ? resolve(b) : reject(new Error("PNG 변환 실패"))), "image/png");
+      });
+    } finally {
+      URL.revokeObjectURL(objUrl);
+    }
+  }
+
+  window.copyAftercareMsgOnly = async function (btnEl) {
+    const msg = buildAftercareShareText(activeAftercareCustName);
+    try {
+      await navigator.clipboard.writeText(msg);
+      if (btnEl) {
+        const old = btnEl.textContent;
+        btnEl.textContent = "✓ 복사됨";
+        setTimeout(() => { btnEl.textContent = old; }, 1500);
+      }
+    } catch (e) {
+      alert("문구 복사 실패: 브라우저 권한을 확인해 주세요.");
+    }
+  };
+
+  window.copyImageToClipboard = async function (url, btnEl) {
+    if (!navigator.clipboard || !window.ClipboardItem) {
+      alert("이 기기/브라우저에서는 사진 클립보드 복사가 지원되지 않습니다. [내 카톡으로 보내기]를 이용해 주세요.");
+      return;
+    }
+    const oldTxt = btnEl ? btnEl.textContent : "";
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "복사 중..."; }
+    try {
+      const pngBlob = await urlToPngBlob(url);
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+      if (btnEl) {
+        btnEl.textContent = "✓ 복사됨";
+        setTimeout(() => { btnEl.textContent = oldTxt; }, 1500);
+      }
+    } catch (err) {
+      alert("사진 복사 실패: " + (err.message || err));
+      if (btnEl) btnEl.textContent = oldTxt;
+    } finally {
+      if (btnEl) btnEl.disabled = false;
+    }
+  };
+
+  window.shareAftercareToMyKakao = async function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const custPhotoUrls = Array.from(document.querySelectorAll(".at-photo-chk:checked")).map((el) => el.value);
+    const guideUrls = Array.from(selectedAftercareGuideUrls);
+    const allUrls = [...custPhotoUrls, ...guideUrls];
+    const msg = buildAftercareShareText(c.name);
 
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -5781,7 +5849,7 @@
     if (!allUrls.length) {
       if (isMobile && navigator.share) {
         try {
-          await navigator.share({ title: "아미뷰티 시술 후 안내", text: msg });
+          await navigator.share({ text: msg });
         } catch (err) {
           if (err && err.name !== "AbortError") alert("안내 문구가 클립보드에 복사되었습니다. 카톡 채팅창에 붙여넣기해 주세요.");
         }
@@ -5794,12 +5862,11 @@
     const key = `${cid}_${allUrls.join("|")}`;
     if (isMobile && pendingMyKakaoFiles && pendingMyKakaoKey === key && navigator.canShare && navigator.canShare({ files: pendingMyKakaoFiles })) {
       const readyFiles = pendingMyKakaoFiles;
-      const readyMsg = pendingMyKakaoMsg || msg;
       pendingMyKakaoFiles = null;
       pendingMyKakaoKey = "";
-      pendingMyKakaoMsg = "";
       try {
-        await navigator.share({ files: readyFiles, title: "아미뷰티 시술 후 안내", text: readyMsg });
+        // 카톡은 files+text 동시 전달 시 사진이 누락되므로 files만 단독 전달 (문구는 클립보드에 이미 복사됨)
+        await navigator.share({ files: readyFiles });
       } catch (err) {
         if (err && err.name !== "AbortError") alert("카톡 공유 오류: " + (err.message || err));
       } finally {
@@ -5815,26 +5882,37 @@
     let waitingSecondTap = false;
     try {
       const files = await Promise.all(allUrls.map(async (u, idx) => {
-        const resp = await fetch(u);
+        const resp = await fetch(u, { mode: "cors" });
         if (!resp.ok) throw new Error("사진을 불러오지 못했습니다.");
-        const blob = await resp.blob();
-        return new File([blob], `amibeauty_${c.name || "care"}_${idx + 1}.jpg`, { type: blob.type || "image/jpeg" });
+        const rawBlob = await resp.blob();
+        const jpgBlob = rawBlob.type && rawBlob.type.startsWith("image/") ? rawBlob : new Blob([rawBlob], { type: "image/jpeg" });
+        return new File([jpgBlob], `amibeauty_${c.name || "care"}_${idx + 1}.jpg`, { type: "image/jpeg" });
       }));
       if (isMobile && navigator.canShare && navigator.canShare({ files })) {
         try {
-          await navigator.share({ files, title: "아미뷰티 시술 후 안내", text: msg });
+          // 카톡 사진 누락 방지: files만 단독 공유 (안내 문구는 클립보드에 복사 완료)
+          await navigator.share({ files });
           return;
         } catch (shareErr) {
           if (shareErr && shareErr.name === "AbortError") return;
           pendingMyKakaoKey = key;
           pendingMyKakaoFiles = files;
-          pendingMyKakaoMsg = msg;
           waitingSecondTap = true;
           if (btn) {
             btn.disabled = false;
-            btn.textContent = `💬 준비 완료! 한 번 더 눌러 보내기 (${files.length}장)`;
+            btn.textContent = `💬 준비 완료! 한 번 더 눌러 사진 보내기 (${files.length}장)`;
           }
           return;
+        }
+      }
+      if (!isMobile && allUrls.length === 1 && navigator.clipboard && window.ClipboardItem) {
+        try {
+          const pngBlob = await urlToPngBlob(allUrls[0]);
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+          alert("사진이 클립보드에 복사되었습니다!\n카톡 채팅창에 Ctrl+V로 바로 붙여넣기 하세요.\n(안내 문구는 우측 미리보기 [📋 문구만 복사]로 따로 복사할 수 있습니다.)");
+          return;
+        } catch (clipErr) {
+          /* 클립보드 복사 실패 시 아래 다운로드 폴백 */
         }
       }
       for (let i = 0; i < files.length; i++) {
