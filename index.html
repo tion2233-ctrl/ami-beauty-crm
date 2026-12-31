@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.9.6" />
+  <link rel="stylesheet" href="app.css?v=3.9.7" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -47,7 +47,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.9.6</span>
+            <span>CLOUD EDITION v3.9.7</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -264,6 +264,14 @@
           </div>
           <button class="btn btn-outline" onclick="loadCloudState(true)">🔄 동기화</button>
         </div>
+        <div class="chart-topbar">
+          <div class="quick-chart-search-wrap">
+            <input type="text" id="quickChartSearch" autocomplete="off" placeholder="🔍 고객 이름 · 전화번호 뒷4자리 빠른 검색..." oninput="onQuickChartSearch(this.value)" onfocus="onQuickChartSearch(this.value)" />
+            <div id="quickChartSuggest" class="bk-suggest-list hidden"></div>
+          </div>
+          <button type="button" class="btn btn-sm" onclick="openQuickCustModal()">+ 고객 추가</button>
+          <button type="button" class="btn btn-sm btn-outline" id="toggleCustListBtn" onclick="toggleCustListDrawer()">📋 전체 목록</button>
+        </div>
         <div class="crm-split" id="crmSplit">
           <div class="card" id="custListCard">
             <div style="display:flex; gap:6px; margin-bottom:10px;">
@@ -275,7 +283,7 @@
             <div id="custList"></div>
           </div>
           <div class="card" id="custDetail">
-            <p style="color:var(--muted); text-align:center; padding:40px 0;">좌측에서 고객을 선택해 주세요.</p>
+            <p style="color:var(--muted); text-align:center; padding:40px 0;">상단 검색창에서 고객을 찾거나 「📋 전체 목록」에서 선택해 주세요.</p>
           </div>
         </div>
       </section>
@@ -415,7 +423,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.9.6"></script>
-  <script src="app.js?v=3.9.6"></script>
+  <script src="menu-data.js?v=3.9.7"></script>
+  <script src="app.js?v=3.9.7"></script>
 </body>
 </html>

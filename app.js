@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.9.6 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.9.7 핵심 로직
 (function () {
-  const APP_VERSION = "3.9.6";
+  const APP_VERSION = "3.9.7";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -32,6 +32,7 @@
   let custFilter = "all"; // all | member | vip | trial | recent
   let custPageSize = 30;
   let selectedVisitDate = "ALL";
+  let custListDrawerOpen = false;
   let mobileCustDetailOpen = false;
 
   // 매출 정산판 조회 기간 상태 (v2.7)
@@ -599,17 +600,23 @@
     document.getElementById("loginScreen").classList.remove("hidden");
   };
 
-  window.openMobileCustList = function () {
-    mobileCustDetailOpen = false;
+  window.toggleCustListDrawer = function (forceState) {
+    custListDrawerOpen = typeof forceState === "boolean" ? forceState : !custListDrawerOpen;
+    mobileCustDetailOpen = !custListDrawerOpen;
     const split = document.getElementById("crmSplit");
-    if (split) split.classList.remove("mobile-detail-open");
+    if (split) split.classList.toggle("list-open", custListDrawerOpen);
+    const btn = document.getElementById("toggleCustListBtn");
+    if (btn) btn.textContent = custListDrawerOpen ? "✕ 목록 닫기" : "📋 전체 목록";
+    if (custListDrawerOpen) renderCustomerList();
+  };
+
+  window.openMobileCustList = function () {
+    window.toggleCustListDrawer(true);
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
   window.openMobileCustDetail = function () {
-    mobileCustDetailOpen = true;
-    const split = document.getElementById("crmSplit");
-    if (split) split.classList.add("mobile-detail-open");
+    window.toggleCustListDrawer(false);
     if (window.innerWidth <= 960) window.scrollTo({ top: 0, behavior: "instant" });
   };
 
@@ -631,9 +638,12 @@
     });
     if (name === "calendar") renderCalendar();
     if (name === "chart") {
-      if (keepDetail) openMobileCustDetail();
-      else openMobileCustList();
       renderChartView();
+      if (keepDetail || selectedCustId || state.customers.length) {
+        window.toggleCustListDrawer(false);
+      } else {
+        window.toggleCustListDrawer(true);
+      }
     }
     if (name === "settings") renderSalesAndFollowup();
   };
@@ -2696,7 +2706,48 @@
     }
   });
 
-  // ================= 고객 목록 (1,153명 필터 + 페이징) =================
+  // ================= 고객 목록 (1,153명 필터 + 페이징 + 상단 빠른 검색) =================
+  window.onQuickChartSearch = function (rawQ) {
+    const box = document.getElementById("quickChartSuggest");
+    if (!box) return;
+    const q = String(rawQ || "").trim().toLowerCase();
+    if (!q) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+    const digitsQ = q.replace(/\D/g, "");
+    const hits = state.customers.filter((c) => {
+      const name = String(c.name || "").toLowerCase();
+      const phone = String(c.phone || "").toLowerCase();
+      const phoneDigits = phone.replace(/\D/g, "");
+      const memo = String(c.memo || "").toLowerCase();
+      const tags = (c.tags || []).join(" ").toLowerCase();
+      return name.includes(q) || phone.includes(q) || (digitsQ.length >= 2 && phoneDigits.includes(digitsQ)) || memo.includes(q) || tags.includes(q);
+    }).slice(0, 10);
+
+    if (!hits.length) {
+      box.innerHTML = `<div class="bk-suggest-item" style="color:var(--muted); cursor:default;">검색 결과 없음 — 「+ 고객 추가」로 등록할 수 있습니다.</div>`;
+      box.classList.remove("hidden");
+      return;
+    }
+    box.innerHTML = hits.map((c) => {
+      const phoneTxt = hasValidPhone(c.phone) ? escapeHtml(c.phone) : "연락처 없음";
+      return `<div class="bk-suggest-item" onclick="selectCust(${c.id})">
+        <b>${escapeHtml(c.name)}</b> <span style="font-size:12px; color:var(--muted);">${phoneTxt}</span>
+      </div>`;
+    }).join("");
+    box.classList.remove("hidden");
+  };
+
+  document.addEventListener("click", (e) => {
+    const wrap = document.querySelector(".quick-chart-search-wrap");
+    const box = document.getElementById("quickChartSuggest");
+    if (box && wrap && !wrap.contains(e.target)) {
+      box.classList.add("hidden");
+    }
+  });
+
   function renderChartView() {
     renderCustomerList();
     if (!selectedCustId && state.customers.length) selectedCustId = state.customers[0].id;
@@ -2857,7 +2908,11 @@
     pickedAfterId = null;
     selectedPhotoIds.clear();
     selectedVisitDate = "ALL";
-    openMobileCustDetail();
+    const qs = document.getElementById("quickChartSearch");
+    if (qs) qs.value = "";
+    const qbox = document.getElementById("quickChartSuggest");
+    if (qbox) qbox.classList.add("hidden");
+    window.toggleCustListDrawer(false);
     renderCustomerList();
     renderCustomerDetail();
   };
@@ -5257,8 +5312,8 @@
   window.jumpToUnpaidFilter = function () {
     custFilter = "unpaid";
     custPageSize = 30;
-    mobileCustDetailOpen = false;
     switchView("chart");
+    window.toggleCustListDrawer(true);
     renderCustomerList();
   };
 
@@ -5677,12 +5732,130 @@
       <div id="atPreviewBox" class="at-preview-box"></div>
       <div class="modal-sticky-foot">
         <button type="button" class="btn btn-outline" onclick="closeEditModal()">취소</button>
-        <button type="button" class="btn btn-kakao" id="atSendBtn" onclick="submitAftercareAlimtalk(${c.id})">💛 시술 후 알림톡 발송</button>
+        <button type="button" class="btn btn-outline" id="atMyKakaoBtn" onclick="shareAftercareToMyKakao(${c.id})">💬 내 카톡으로 보내기</button>
+        <button type="button" class="btn btn-kakao" id="atSendBtn" onclick="submitAftercareAlimtalk(${c.id})">💛 알림톡 발송</button>
       </div>
     `;
     document.getElementById("editModal").classList.add("open");
     window.renderAftercareGuideChips();
     window.updateAftercarePreview();
+  };
+
+  let pendingMyKakaoFiles = null;
+  let pendingMyKakaoKey = "";
+  let pendingMyKakaoMsg = "";
+
+  window.shareAftercareToMyKakao = async function (cid) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const prog = (document.getElementById("atProgInput")?.value || "").trim() || "맞춤 관리";
+    const note = (document.getElementById("atAftercareNote")?.value || "").trim() || "보습과 자외선 차단에 신경 써 주세요.";
+    const rem = (document.getElementById("atRemInput")?.value || "").trim() || "일반 관리 완료";
+    const custPhotoUrls = Array.from(document.querySelectorAll(".at-photo-chk:checked")).map((el) => el.value);
+    const guideUrls = Array.from(selectedAftercareGuideUrls);
+    const allUrls = [...custPhotoUrls, ...guideUrls];
+
+    const msg = [
+      `안녕하세요, ${c.name || "고객"}님 :)`,
+      "오늘 아미뷰티센터를 방문해 주셔서 감사합니다.",
+      "",
+      `■ 오늘 받으신 관리 : ${prog}`,
+      "■ 시술 후 주의사항 :",
+      note,
+      "",
+      `■ 회원권/잔여 안내 : ${rem}`,
+      "",
+      "궁금한 점이 있으시면 언제든 편하게 연락 주세요!",
+      "☎ 010-9956-7972"
+    ].join("\n");
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(msg);
+      }
+    } catch (e) { /* 클립보드 미지원 시 무시 */ }
+
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+    const btn = document.getElementById("atMyKakaoBtn");
+
+    if (!allUrls.length) {
+      if (isMobile && navigator.share) {
+        try {
+          await navigator.share({ title: "아미뷰티 시술 후 안내", text: msg });
+        } catch (err) {
+          if (err && err.name !== "AbortError") alert("안내 문구가 클립보드에 복사되었습니다. 카톡 채팅창에 붙여넣기해 주세요.");
+        }
+      } else {
+        alert("안내 문구가 클립보드에 복사되었습니다. 카톡 채팅창에 붙여넣기(Ctrl+V)해 보내세요!");
+      }
+      return;
+    }
+
+    const key = `${cid}_${allUrls.join("|")}`;
+    if (isMobile && pendingMyKakaoFiles && pendingMyKakaoKey === key && navigator.canShare && navigator.canShare({ files: pendingMyKakaoFiles })) {
+      const readyFiles = pendingMyKakaoFiles;
+      const readyMsg = pendingMyKakaoMsg || msg;
+      pendingMyKakaoFiles = null;
+      pendingMyKakaoKey = "";
+      pendingMyKakaoMsg = "";
+      try {
+        await navigator.share({ files: readyFiles, title: "아미뷰티 시술 후 안내", text: readyMsg });
+      } catch (err) {
+        if (err && err.name !== "AbortError") alert("카톡 공유 오류: " + (err.message || err));
+      } finally {
+        if (btn) btn.textContent = "💬 내 카톡으로 보내기";
+      }
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "사진 준비 중...";
+    }
+    let waitingSecondTap = false;
+    try {
+      const files = await Promise.all(allUrls.map(async (u, idx) => {
+        const resp = await fetch(u);
+        if (!resp.ok) throw new Error("사진을 불러오지 못했습니다.");
+        const blob = await resp.blob();
+        return new File([blob], `amibeauty_${c.name || "care"}_${idx + 1}.jpg`, { type: blob.type || "image/jpeg" });
+      }));
+      if (isMobile && navigator.canShare && navigator.canShare({ files })) {
+        try {
+          await navigator.share({ files, title: "아미뷰티 시술 후 안내", text: msg });
+          return;
+        } catch (shareErr) {
+          if (shareErr && shareErr.name === "AbortError") return;
+          pendingMyKakaoKey = key;
+          pendingMyKakaoFiles = files;
+          pendingMyKakaoMsg = msg;
+          waitingSecondTap = true;
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = `💬 준비 완료! 한 번 더 눌러 보내기 (${files.length}장)`;
+          }
+          return;
+        }
+      }
+      for (let i = 0; i < files.length; i++) {
+        const url = URL.createObjectURL(files[i]);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = files[i].name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      alert(`안내 문구가 복사되었고 사진 ${files.length}장이 저장되었습니다.\n카톡 채팅창에 붙여넣기(Ctrl+V)하고 저장된 사진을 올려 보내세요!`);
+    } catch (err) {
+      alert("사진 준비 중 오류가 발생했습니다: " + (err.message || err));
+    } finally {
+      if (btn && !waitingSecondTap) {
+        btn.disabled = false;
+        btn.textContent = "💬 내 카톡으로 보내기";
+      }
+    }
   };
 
   window.submitAftercareAlimtalk = async function (cid) {
