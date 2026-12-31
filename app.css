@@ -364,7 +364,12 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
 /* ================= MODAL ================= */
 .modal-bg { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,0.55); display: none; align-items: center; justify-content: center; padding: 16px; }
 .modal-bg.open { display: flex; }
-.modal-panel { background: #fff; border-radius: 14px; padding: 24px; width: 460px; max-width: 100%; }
+.modal-panel { background: #fff; border-radius: 14px; padding: 24px; width: 460px; max-width: 100%; max-height: 90vh; max-height: 90dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.modal-sticky-foot { position: sticky; bottom: -24px; background: #fff; padding: 12px 0 4px; margin-top: 12px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; z-index: 5; }
+.at-guide-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.at-guide-chip { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 999px; border: 1px solid #d5cdc3; background: #faf8f5; color: var(--taupe-dark); font-size: 12px; font-weight: 700; cursor: pointer; }
+.at-guide-chip.active { background: #fee500; color: #3c1e1e; border-color: #d4a017; }
+.at-guide-del { margin-left: 2px; color: #9c3a3a; font-weight: 800; cursor: pointer; }
 
 @media (max-width: 960px) {
   .sidebar { display: none; }
@@ -940,6 +945,9 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
 }
 
 @media (max-width: 768px) {
+  .modal-bg { padding: 10px; }
+  .modal-panel { padding: 16px; max-height: 92dvh; }
+  .modal-sticky-foot { bottom: -16px; padding: 10px 0 2px; }
   .main-area { padding: 4px 3px 70px; }
   .page-head h2 { font-size: 19px; }
   #view-calendar .page-head,

@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.9.5 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.9.6 핵심 로직
 (function () {
-  const APP_VERSION = "3.9.5";
+  const APP_VERSION = "3.9.6";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -5493,13 +5493,94 @@
     return { ...DEFAULT_AFTERCARE_PRESETS, ...(state.aftercarePresets || {}) };
   }
 
+  const DEFAULT_AFTERCARE_IMAGES = [
+    { id: "def_1", name: "시크릿셀 주의사항", url: "https://tion2233-ctrl.github.io/ami-beauty-crm/assets/aftercare/secretcell.jpg" },
+    { id: "def_2", name: "브이젯 주의사항", url: "https://tion2233-ctrl.github.io/ami-beauty-crm/assets/aftercare/vjet.jpg" },
+    { id: "def_3", name: "메디컬스킨케어", url: "https://tion2233-ctrl.github.io/ami-beauty-crm/assets/aftercare/medical_skincare.jpg" },
+    { id: "def_4", name: "바디 온쎄라 주의사항", url: "https://tion2233-ctrl.github.io/ami-beauty-crm/assets/aftercare/body_onthera_care.jpg" },
+    { id: "def_5", name: "바디 온쎄라 타임라인", url: "https://tion2233-ctrl.github.io/ami-beauty-crm/assets/aftercare/body_onthera_timeline.jpg" },
+    { id: "def_6", name: "티리온X 정상반응", url: "https://tion2233-ctrl.github.io/ami-beauty-crm/assets/aftercare/tirionx_reaction.jpg" },
+    { id: "def_7", name: "티리온X 주의사항", url: "https://tion2233-ctrl.github.io/ami-beauty-crm/assets/aftercare/tirionx_care.jpg" },
+    { id: "def_8", name: "콜드 플라즈마", url: "https://tion2233-ctrl.github.io/ami-beauty-crm/assets/aftercare/cold_plasma.jpg" },
+    { id: "def_9", name: "플라즈마 블라스트", url: "https://tion2233-ctrl.github.io/ami-beauty-crm/assets/aftercare/plasma_blast.jpg" },
+    { id: "def_10", name: "리얼핑크 입술", url: "https://tion2233-ctrl.github.io/ami-beauty-crm/assets/aftercare/realpink_lip.jpg" }
+  ];
+  let selectedAftercareGuideUrls = new Set();
+
+  function getAftercareImages() {
+    const hiddenIds = new Set(state.hiddenDefaultAftercareIds || []);
+    const defs = DEFAULT_AFTERCARE_IMAGES.filter((x) => !hiddenIds.has(x.id));
+    const customs = Array.isArray(state.customAftercareImages) ? state.customAftercareImages : [];
+    return [...defs, ...customs];
+  }
+
+  window.renderAftercareGuideChips = function () {
+    const box = document.getElementById("atGuideChipsBox");
+    if (!box) return;
+    const list = getAftercareImages();
+    if (!list.length) {
+      box.innerHTML = '<p style="font-size:12px; color:var(--muted);">보관된 주의사항 이미지가 없습니다. 우측 [+ 추가]로 올려주세요.</p>';
+      return;
+    }
+    box.innerHTML = list.map((item) => {
+      const active = selectedAftercareGuideUrls.has(item.url);
+      return `<button type="button" class="at-guide-chip ${active ? "active" : ""}" onclick="toggleAftercareGuideImage('${escapeHtml(item.url)}')">
+        <span>${active ? "✓ " : ""}${escapeHtml(item.name)}</span>
+        <span class="at-guide-del" title="보관함에서 삭제" onclick="event.stopPropagation(); deleteAftercareGuideImage('${escapeHtml(item.id)}', '${escapeHtml(item.url)}')">×</span>
+      </button>`;
+    }).join("");
+  };
+
+  window.toggleAftercareGuideImage = function (url) {
+    if (selectedAftercareGuideUrls.has(url)) selectedAftercareGuideUrls.delete(url);
+    else selectedAftercareGuideUrls.add(url);
+    window.renderAftercareGuideChips();
+    window.updateAftercarePreview();
+  };
+
+  window.handleAddAftercareGuideImage = async function (event) {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    const defaultName = file.name.replace(/\.[^.]+$/, "").slice(0, 20) || "새 주의사항";
+    const name = prompt("보관함에 표시할 주의사항 이름을 입력하세요.", defaultName);
+    if (!name || !name.trim()) return;
+    try {
+      setCloudBadge("☁️ 주의사항 이미지 업로드 중...");
+      const compressed = await compressPhotoFile(file, 1400, 0.88);
+      const cloudUrl = await uploadMediaToCloud(compressed, "jpg");
+      state.customAftercareImages = state.customAftercareImages || [];
+      state.customAftercareImages.push({ id: "cus_" + Date.now(), name: name.trim(), url: cloudUrl });
+      selectedAftercareGuideUrls.add(cloudUrl);
+      saveState();
+      window.renderAftercareGuideChips();
+      window.updateAftercarePreview();
+    } catch (err) {
+      alert("주의사항 이미지 업로드 오류: " + (err.message || err));
+    }
+  };
+
+  window.deleteAftercareGuideImage = function (id, url) {
+    if (!confirm("이 주의사항 이미지를 보관함에서 뺄까요?")) return;
+    selectedAftercareGuideUrls.delete(url);
+    if (String(id).startsWith("def_")) {
+      state.hiddenDefaultAftercareIds = state.hiddenDefaultAftercareIds || [];
+      if (!state.hiddenDefaultAftercareIds.includes(id)) state.hiddenDefaultAftercareIds.push(id);
+    } else {
+      state.customAftercareImages = (state.customAftercareImages || []).filter((x) => x.id !== id);
+    }
+    saveState();
+    window.renderAftercareGuideChips();
+    window.updateAftercarePreview();
+  };
+
   window.updateAftercarePreview = function () {
     const box = document.getElementById("atPreviewBox");
     if (!box) return;
     const prog = (document.getElementById("atProgInput")?.value || "").trim() || "맞춤 관리";
     const note = (document.getElementById("atAftercareNote")?.value || "").trim() || "보습과 자외선 차단에 신경 써 주세요.";
     const rem = (document.getElementById("atRemInput")?.value || "").trim() || "일반 관리 완료";
-    const hasPhoto = document.querySelectorAll(".at-photo-chk:checked").length > 0;
+    const hasPhoto = (document.querySelectorAll(".at-photo-chk:checked").length + selectedAftercareGuideUrls.size) > 0;
     const msg = [
       "[아미뷰티센터 시술 후 관리 안내]",
       "",
@@ -5543,6 +5624,7 @@
   window.openAftercareAlimtalkModal = function (cid) {
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
+    selectedAftercareGuideUrls.clear();
     activeAftercareCustName = c.name || "고객";
     activeAftercarePresetKey = "리프팅·티리온";
     const presets = getAftercarePresets();
@@ -5582,13 +5664,24 @@
         <label>첨부할 사진 선택 (카톡 알림톡 버튼으로 비밀번호 없이 바로 열립니다)</label>
         <div style="max-height:170px; overflow-y:auto;">${photoItems || '<p style="font-size:12px; color:var(--muted);">등록된 사진이 없습니다. (안내 문구만 발송)</p>'}</div>
       </div>
+      <div class="field">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+          <label style="margin:0;">📋 시술 주의사항 이미지 보관함 (눌러서 함께 첨부)</label>
+          <label class="btn btn-sm btn-outline" style="cursor:pointer; margin:0;">
+            + 추가
+            <input type="file" accept="image/*" style="display:none;" onchange="handleAddAftercareGuideImage(event)" />
+          </label>
+        </div>
+        <div id="atGuideChipsBox" class="at-guide-chips"></div>
+      </div>
       <div id="atPreviewBox" class="at-preview-box"></div>
-      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+      <div class="modal-sticky-foot">
         <button type="button" class="btn btn-outline" onclick="closeEditModal()">취소</button>
         <button type="button" class="btn btn-kakao" id="atSendBtn" onclick="submitAftercareAlimtalk(${c.id})">💛 시술 후 알림톡 발송</button>
       </div>
     `;
     document.getElementById("editModal").classList.add("open");
+    window.renderAftercareGuideChips();
     window.updateAftercarePreview();
   };
 
@@ -5598,7 +5691,9 @@
     const prog = (document.getElementById("atProgInput").value || "").trim() || "맞춤 관리";
     const note = (document.getElementById("atAftercareNote").value || "").trim() || "보습과 자외선 차단에 신경 써 주세요.";
     const rem = (document.getElementById("atRemInput").value || "").trim() || "일반 관리 완료";
-    const photoUrls = Array.from(document.querySelectorAll(".at-photo-chk:checked")).map((el) => el.value);
+    const custPhotoUrls = Array.from(document.querySelectorAll(".at-photo-chk:checked")).map((el) => el.value);
+    const guideUrls = Array.from(selectedAftercareGuideUrls);
+    const photoUrls = [...custPhotoUrls, ...guideUrls];
     const btn = document.getElementById("atSendBtn");
     if (btn) { btn.disabled = true; btn.textContent = "발송 중..."; }
     const res = await apiSendAlimtalk({
