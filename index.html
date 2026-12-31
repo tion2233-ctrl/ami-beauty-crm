@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.9.4" />
+  <link rel="stylesheet" href="app.css?v=3.9.5" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -19,8 +19,8 @@
     <div class="login-card report-card">
       <img src="assets/logo_dark.jpg" alt="아미뷰티" class="login-logo" />
       <h1>아미뷰티센터 관리 리포트</h1>
-      <p id="reportLockMsg">본인 확인을 위해 휴대폰 번호 뒷 4자리를 입력해 주세요.</p>
-      <div id="reportLockBox">
+      <p id="reportLockMsg">관리 리포트를 불러오는 중입니다...</p>
+      <div id="reportLockBox" class="hidden">
         <input type="password" id="reportLast4Input" class="pin-input" inputmode="numeric" maxlength="4" placeholder="휴대폰 뒷 4자리" onkeydown="if(event.key==='Enter') verifyPhotoReport()" />
         <button type="button" class="btn-full" id="reportVerifyBtn" onclick="verifyPhotoReport()">내 관리 리포트 열기</button>
       </div>
@@ -47,7 +47,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.9.3</span>
+            <span>CLOUD EDITION v3.9.5</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -415,7 +415,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.9.4"></script>
-  <script src="app.js?v=3.9.4"></script>
+  <script src="menu-data.js?v=3.9.5"></script>
+  <script src="app.js?v=3.9.5"></script>
 </body>
 </html>

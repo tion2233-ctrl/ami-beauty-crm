@@ -959,4 +959,22 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   }
 }
 
+/* ================= 고객 사진첩 단일 업로드 및 전송 선택 스타일 (v3.9.5) ================= */
+.upload-single {
+  background: var(--taupe);
+  color: #fff;
+}
+.upload-single:hover {
+  background: var(--taupe-dark);
+}
+.photo-card.pick-send {
+  border-color: #d4a017;
+  box-shadow: 0 0 0 2px rgba(212, 160, 23, 0.35);
+}
+.photo-pick-btn.picked-send {
+  background: #fee500;
+  color: #3c1e1e;
+  border-color: #d4a017;
+}
+
 

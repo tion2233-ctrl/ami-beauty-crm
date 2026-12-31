@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.9.4 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.9.5 핵심 로직
 (function () {
-  const APP_VERSION = "3.9.4";
+  const APP_VERSION = "3.9.5";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -50,9 +50,10 @@
   let selectedMenuItem = window.AMI_MENU_CATEGORIES[0].items[1];
   let selectedSessionType = "p3";
 
-  // 전후 비교 사진 선택 상태
+  // 전후 비교 사진 선택 상태 (레거시 호환 유지) & 카톡 전송용 사진 선택 상태
   let pickedBeforeId = null;
   let pickedAfterId = null;
+  let selectedPhotoIds = new Set();
 
   // 사진 확대 뷰어 상태
   let photoViewerList = [];
@@ -2854,6 +2855,7 @@
     selectedCustId = id;
     pickedBeforeId = null;
     pickedAfterId = null;
+    selectedPhotoIds.clear();
     selectedVisitDate = "ALL";
     openMobileCustDetail();
     renderCustomerList();
@@ -2969,43 +2971,23 @@
       ? `<span class="badge b-ok">✅ 동의서 작성완료</span><button type="button" class="btn btn-sm btn-outline" onclick="openConsentDocModal(${c.id})">📄 동의서 보기</button>`
       : `<span class="badge" style="background:#eee8e1; color:#7a6f67;">동의서 미작성</span>`;
 
-    // 고객 사진첩 (날짜 탭 필터 적용, 클릭 시 확대 모달 / 좌상단 체크로 수동 비교 선택)
+    // 고객 사진첩 (날짜 탭 필터 적용, 클릭 시 확대 모달 / 좌상단 선택 버튼으로 카톡 전송 사진 선택)
     const filteredPhotos = (c.photos || []).filter((p) => selectedVisitDate === "ALL" || p.date === selectedVisitDate);
     const photosHtml = filteredPhotos
       .map((p) => {
-        const isB = p.id === pickedBeforeId;
-        const isA = p.id === pickedAfterId;
-        const cls = isB ? "pick-before" : isA ? "pick-after" : "";
+        const isSel = selectedPhotoIds.has(p.id);
         return `
-        <div class="photo-card ${cls}" onclick="openPhotoViewer(${c.id}, 'photo', ${p.id})">
-          <img src="${p.url}" alt="${p.tag}" />
-          <button type="button" class="photo-pick-btn ${isB ? "picked-b" : isA ? "picked-a" : ""}" onclick="event.stopPropagation(); togglePhotoPick(${p.id}, '${p.tag}')">${isB ? "✓전" : isA ? "✓후" : "비교선택"}</button>
+        <div class="photo-card ${isSel ? "pick-send" : ""}" onclick="openPhotoViewer(${c.id}, 'photo', ${p.id})">
+          <img src="${p.url}" alt="고객 사진" />
+          <button type="button" class="photo-pick-btn ${isSel ? "picked-send" : ""}" onclick="event.stopPropagation(); toggleCustPhotoSelect(${p.id})">${isSel ? "✓ 선택됨" : "선택"}</button>
           <button type="button" style="position:absolute; top:5px; right:5px; background:rgba(0,0,0,0.65); color:#fff; border:none; border-radius:6px; font-size:11px; padding:2px 6px; cursor:pointer;" onclick="event.stopPropagation(); deleteCustPhoto(${c.id}, ${p.id})">✕</button>
           <div class="p-meta">
-            <span class="${p.tag === "BEFORE" ? "tag-b" : "tag-a"}">${p.tag}${p.angle ? " · " + escapeHtml(p.angle) : ""}</span>
-            <span style="color:var(--muted);">${(p.date || "").slice(5)}</span>
+            <span style="color:var(--muted);">${escapeHtml((p.date || "").slice(5))}</span>
           </div>
         </div>`;
       })
       .join("");
-
-    // 전후 비교카드 (날짜 탭 필터 적용, 클릭 시 확대 + 수정/삭제 + 카톡 공유)
-    const filteredCards = (c.ba_cards || []).filter((b) => selectedVisitDate === "ALL" || b.date === selectedVisitDate);
-    const baHtml = filteredCards
-      .map((b) => `
-      <div style="margin-bottom:12px; border:1px solid var(--line); border-radius:10px; padding:10px; background:#fff;">
-        <img src="${b.url}" alt="${escapeHtml(b.prog)}" style="width:100%; border-radius:8px; margin-bottom:8px; cursor:zoom-in;" onclick="openPhotoViewer(${c.id}, 'ba', ${b.id})" />
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <span style="font-size:12px; color:var(--muted);"><b>${escapeHtml(b.prog)}</b> ${b.angle ? `(${escapeHtml(b.angle)})` : ""} · ${escapeHtml(b.date || "")}</span>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm btn-kakao" onclick="shareBACard(${c.id}, ${b.id})">💬 카톡으로 보내기</button>
-            <a class="btn btn-sm btn-outline" href="${b.url}" download="amibeauty_${escapeHtml(c.name)}_BA.jpg">저장</a>
-            <button type="button" class="btn btn-sm btn-outline" onclick="openEditBACardModal(${c.id}, ${b.id})">✏️ 수정</button>
-            <button type="button" class="btn btn-sm btn-danger" onclick="deleteBACard(${c.id}, ${b.id})">🗑</button>
-          </div>
-        </div>
-      </div>`)
-      .join("");
+    const selCount = filteredPhotos.filter((p) => selectedPhotoIds.has(p.id)).length;
 
     document.getElementById("custDetail").innerHTML = `
       <button type="button" class="btn btn-sm btn-outline mobile-back-list-btn" style="margin-bottom:10px;" onclick="openMobileCustList()">◀ 고객 목록으로</button>
@@ -3190,45 +3172,22 @@
         ${visitRows || '<div style="font-size:12px; color:var(--muted);">기록된 관리 이력 없음</div>'}
       </div>
 
-      <!-- 고객 사진첩 · AI 정면·좌·우 비교세트 + 확대 뷰어 -->
+      <!-- 고객 사진첩 (1버튼 업로드 · 선택 사진 카톡 전송 · 확대 뷰어) -->
       <div style="background:#faf8f5; border:1px solid var(--line); border-radius:12px; padding:14px;">
-        <b style="font-size:14px; display:block; margin-bottom:6px; color:var(--taupe-dark);">📷 고객 사진첩 · 전후 비교 (클릭 시 크게 확대)</b>
+        <b style="font-size:14px; display:block; margin-bottom:6px; color:var(--taupe-dark);">📷 고객 사진첩 (클릭 시 크게 확대)</b>
         <p style="font-size:12px; color:var(--muted); margin-bottom:10px;">
-          폰 앨범에서 정면·좌·우 여러 장을 한꺼번에 선택해 올릴 수 있습니다. 사진을 누르면 크게 확대됩니다.
+          원하는 사진을 여러 장 올려두고, 카톡으로 보낼 사진만 선택해 「시술 후 안내」와 함께 바로 보낼 수 있습니다.
         </p>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
-          <select id="photoAngleSel" style="width:auto; min-width:110px;">
-            <option value="">각도: 자동</option>
-            <option value="정면">정면</option>
-            <option value="좌측">좌측</option>
-            <option value="우측">우측</option>
-            <option value="바디">바디</option>
-          </select>
-          <label class="upload-label-btn upload-before">
-            📷 시술 전(BEFORE) 올리기
-            <input type="file" accept="image/*" multiple style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'BEFORE', event)" />
+          <label class="upload-label-btn upload-single">
+            📷 사진 올리기
+            <input type="file" accept="image/*" multiple style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'PHOTO', event)" />
           </label>
-          <label class="upload-label-btn upload-after">
-            📷 시술 후(AFTER) 올리기
-            <input type="file" accept="image/*" multiple style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'AFTER', event)" />
-          </label>
+          <button type="button" class="btn btn-kakao" onclick="${hasValidPhone(c.phone) ? `openAftercareAlimtalkModal(${c.id})` : `alert('고객 연락처가 등록되어 있어야 카톡 알림톡을 보낼 수 있습니다.')`}">💛 선택한 사진 카톡 알림톡 보내기 (${selCount}장)</button>
+          ${selCount > 0 ? `<button type="button" class="btn btn-sm btn-outline" onclick="clearSelectedCustPhotos()">선택 해제</button>` : ""}
         </div>
 
         <div class="photo-grid">${photosHtml || '<div style="font-size:12px; color:var(--muted); grid-column:1/-1;">저장된 사진 없음</div>'}</div>
-
-        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; padding-top:12px; border-top:1px solid var(--line);">
-          <input type="text" id="baProgInline" value="아미뷰티 1:1 맞춤 케어" placeholder="비교카드 시술명" style="flex:1; min-width:170px;" />
-          <button type="button" class="btn" id="aiCompareBtn" onclick="generateAICompareSet(${c.id})">✨ AI 6장 정밀 비교세트 만들기</button>
-          <button type="button" class="btn btn-outline" onclick="generateBACardForCust(${c.id})">2장 수동 비교</button>
-        </div>
-
-        <div style="margin-top:14px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-            <b style="font-size:13px;">생성된 전후 비교카드 (${filteredCards.length}장)</b>
-            ${filteredCards.length ? `<button type="button" class="btn btn-sm btn-kakao" id="shareAllBABtn" onclick="shareAllBACards(${c.id})">💬 전체 한 번에 카톡 보내기 (${filteredCards.length}장)</button>` : ""}
-          </div>
-          ${baHtml || '<div style="font-size:12px; color:var(--muted);">생성된 비교카드 없음</div>'}
-        </div>
       </div>
     `;
     renderAlimtalkPanel();
@@ -4557,16 +4516,26 @@
       for (let i = 0; i < files.length; i++) {
         const compressedUrl = await compressPhotoFile(files[i]);
         const cloudUrl = await uploadMediaToCloud(compressedUrl, "jpg");
-        const newPhoto = { id: Date.now() + i, tag, angle, date: targetDate, url: cloudUrl };
+        const newPhoto = { id: Date.now() + i, tag: tag || "PHOTO", angle, date: targetDate, url: cloudUrl };
         c.photos.unshift(newPhoto);
-        if (tag === "BEFORE") pickedBeforeId = newPhoto.id;
-        if (tag === "AFTER") pickedAfterId = newPhoto.id;
+        selectedPhotoIds.add(newPhoto.id);
       }
       saveState();
       renderCustomerDetail();
     } catch (err) {
       alert("사진 업로드 중 오류가 발생했습니다: " + (err.message || err));
     }
+  };
+
+  window.toggleCustPhotoSelect = function (pid) {
+    if (selectedPhotoIds.has(pid)) selectedPhotoIds.delete(pid);
+    else selectedPhotoIds.add(pid);
+    renderCustomerDetail();
+  };
+
+  window.clearSelectedCustPhotos = function () {
+    selectedPhotoIds.clear();
+    renderCustomerDetail();
   };
 
   window.togglePhotoPick = function (pid, tag) {
@@ -4580,6 +4549,7 @@
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
     c.photos = (c.photos || []).filter((p) => p.id !== pid);
+    selectedPhotoIds.delete(pid);
     if (pickedBeforeId === pid) pickedBeforeId = null;
     if (pickedAfterId === pid) pickedAfterId = null;
     saveState();
@@ -4597,7 +4567,7 @@
       if (c.diagrams && c.diagrams.body) list.push({ kind: "doc", cid, id: "body", url: c.diagrams.body, title: "바디 시술 도안·메모", date: c.consent_date || "" });
       if (c.signature) list.push({ kind: "doc", cid, id: "sig", url: c.signature, title: "전자 서명", date: c.consent_date || "" });
     } else if (kind === "photo") {
-      list = (c.photos || []).map((p) => ({ kind: "photo", cid, id: p.id, url: p.url, title: `${p.tag}${p.angle ? " · " + p.angle : ""}`, date: p.date, raw: p }));
+      list = (c.photos || []).map((p) => ({ kind: "photo", cid, id: p.id, url: p.url, title: p.date ? `고객 사진 (${p.date})` : "고객 사진", date: p.date, raw: p }));
     } else {
       list = (c.ba_cards || []).map((b) => ({ kind: "ba", cid, id: b.id, url: b.url, title: `${b.prog}${b.angle ? " (" + b.angle + ")" : ""}`, date: b.date, raw: b }));
     }
@@ -5548,7 +5518,7 @@
       <div class="at-preview-card">
         <div class="at-preview-head">💛 카톡 알림톡 미리보기</div>
         <div class="at-preview-body">${escapeHtml(msg)}</div>
-        ${hasPhoto ? '<div class="at-preview-btn">내 전후사진 확인하기 (휴대폰 뒷 4자리 잠금)</div>' : ""}
+        ${hasPhoto ? '<div class="at-preview-btn">내 관리 사진 확인하기</div>' : ""}
       </div>`;
   };
 
@@ -5585,17 +5555,11 @@
     if (prepaid > 0) remParts.push(`선불액 ${prepaid.toLocaleString()}원`);
     const defaultRem = remParts.length ? remParts.join(" · ") : "일반 1회 관리 완료";
 
-    const baItems = (c.ba_cards || []).slice(0, 6).map((b, i) => `
+    const photoItems = (c.photos || []).slice(0, 20).map((p) => `
       <label style="display:flex; align-items:center; gap:8px; padding:6px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer;">
-        <input type="checkbox" class="at-photo-chk" value="${escapeHtml(b.url)}" ${i === 0 ? "checked" : ""} onchange="updateAftercarePreview()" />
-        <img src="${escapeHtml(b.url)}" style="width:44px; height:44px; object-fit:cover; border-radius:6px;" />
-        <span style="font-size:12px;"><b>[비교카드]</b> ${escapeHtml(b.prog || "")} (${escapeHtml(b.date || "")})</span>
-      </label>`).join("");
-    const photoItems = (c.photos || []).slice(0, 6).map((p) => `
-      <label style="display:flex; align-items:center; gap:8px; padding:6px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer;">
-        <input type="checkbox" class="at-photo-chk" value="${escapeHtml(p.url)}" onchange="updateAftercarePreview()" />
+        <input type="checkbox" class="at-photo-chk" value="${escapeHtml(p.url)}" ${selectedPhotoIds.has(p.id) ? "checked" : ""} onchange="updateAftercarePreview()" />
         <img src="${escapeHtml(p.url)}" style="width:44px; height:44px; object-fit:cover; border-radius:6px;" />
-        <span style="font-size:12px;">[${escapeHtml(p.tag || "사진")}] ${escapeHtml(p.angle || "")} (${escapeHtml(p.date || "")})</span>
+        <span style="font-size:12px;">고객 사진 (${escapeHtml(p.date || "")})</span>
       </label>`).join("");
 
     const presetBtns = Object.keys(presets).map((k) =>
@@ -5615,8 +5579,8 @@
       </div>
       <div class="field"><label>회원권 / 잔여 안내</label><input type="text" id="atRemInput" value="${escapeHtml(defaultRem)}" oninput="updateAftercarePreview()" /></div>
       <div class="field">
-        <label>전후사진 보안 리포트 첨부 (선택 시 휴대폰 뒷 4자리 잠금 링크 생성)</label>
-        <div style="max-height:150px; overflow-y:auto;">${baItems || photoItems ? (baItems + photoItems) : '<p style="font-size:12px; color:var(--muted);">등록된 사진·비교카드가 없습니다. (안내 문구만 발송)</p>'}</div>
+        <label>첨부할 사진 선택 (카톡 알림톡 버튼으로 비밀번호 없이 바로 열립니다)</label>
+        <div style="max-height:170px; overflow-y:auto;">${photoItems || '<p style="font-size:12px; color:var(--muted);">등록된 사진이 없습니다. (안내 문구만 발송)</p>'}</div>
       </div>
       <div id="atPreviewBox" class="at-preview-box"></div>
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
@@ -5728,13 +5692,47 @@
   };
 
   const REPORT_CODE = new URLSearchParams(window.location.search).get("report");
+  function renderPhotoReportContent(data) {
+    document.getElementById("reportLockBox").classList.add("hidden");
+    document.getElementById("reportLockMsg").textContent = `${data.customerName || "고객"}님의 맞춤 관리 리포트입니다.`;
+    const photosHtml = (data.photoUrls || []).map((u, idx) => `
+      <div class="report-photo-item">
+        <img src="${escapeHtml(u)}" alt="관리 사진 ${idx + 1}" />
+        <a class="btn btn-sm btn-outline" href="${escapeHtml(u)}" download="amibeauty_report_${idx + 1}.jpg" style="text-decoration:none;">⬇️ 고화질 저장</a>
+      </div>`).join("");
+    const box = document.getElementById("reportContentBox");
+    box.innerHTML = `
+      <div class="report-section">
+        <b>■ 받으신 관리:</b> ${escapeHtml(data.prog || "-")}<br />
+        <b>■ 시술 후 주의사항:</b><br />
+        <span style="white-space:pre-wrap;">${escapeHtml(data.aftercareNote || "-")}</span>
+      </div>
+      ${photosHtml || '<p style="font-size:13px; color:var(--muted); text-align:center;">첨부된 사진이 없습니다.</p>'}
+      <p style="font-size:11px; color:var(--muted); text-align:center; margin-top:8px;">개인정보 보호를 위해 생성일로부터 14일 후 자동 만료됩니다.</p>
+    `;
+    box.classList.remove("hidden");
+  }
+
+  window.loadPhotoReportDirect = async function () {
+    const msgEl = document.getElementById("reportLockMsg");
+    if (msgEl) msgEl.textContent = "관리 리포트를 불러오는 중입니다...";
+    try {
+      const res = await fetch(`${ICLOUD_API_BASE}/report/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: REPORT_CODE || "", last4: "" })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.detail || data.error || "리포트를 불러올 수 없습니다.");
+      renderPhotoReportContent(data);
+    } catch (err) {
+      if (msgEl) msgEl.textContent = err.message || "리포트를 찾을 수 없거나 열람 기한이 만료되었습니다.";
+    }
+  };
+
   window.verifyPhotoReport = async function () {
     const inp = document.getElementById("reportLast4Input");
     const last4 = (inp ? inp.value : "").replace(/\D/g, "");
-    if (last4.length !== 4) {
-      alert("휴대폰 번호 뒷 4자리를 정확히 입력해 주세요.");
-      return;
-    }
     const btn = document.getElementById("reportVerifyBtn");
     if (btn) { btn.disabled = true; btn.textContent = "확인 중..."; }
     try {
@@ -5745,24 +5743,7 @@
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.detail || data.error || "확인 실패");
-      document.getElementById("reportLockBox").classList.add("hidden");
-      document.getElementById("reportLockMsg").textContent = `${data.customerName || "고객"}님의 맞춤 관리 리포트입니다.`;
-      const photosHtml = (data.photoUrls || []).map((u, idx) => `
-        <div class="report-photo-item">
-          <img src="${escapeHtml(u)}" alt="관리 사진 ${idx + 1}" />
-          <a class="btn btn-sm btn-outline" href="${escapeHtml(u)}" download="amibeauty_report_${idx + 1}.jpg" style="text-decoration:none;">⬇️ 고화질 저장</a>
-        </div>`).join("");
-      const box = document.getElementById("reportContentBox");
-      box.innerHTML = `
-        <div class="report-section">
-          <b>■ 받으신 관리:</b> ${escapeHtml(data.prog || "-")}<br />
-          <b>■ 시술 후 주의사항:</b><br />
-          <span style="white-space:pre-wrap;">${escapeHtml(data.aftercareNote || "-")}</span>
-        </div>
-        ${photosHtml || '<p style="font-size:13px; color:var(--muted); text-align:center;">첨부된 사진이 없습니다.</p>'}
-        <p style="font-size:11px; color:var(--muted); text-align:center; margin-top:8px;">개인정보 보호를 위해 생성일로부터 14일 후 자동 만료됩니다.</p>
-      `;
-      box.classList.remove("hidden");
+      renderPhotoReportContent(data);
     } catch (err) {
       alert(err.message || err);
     } finally {
@@ -5775,8 +5756,10 @@
     document.getElementById("appShell").classList.add("hidden");
     document.getElementById("reportScreen").classList.remove("hidden");
     if (REPORT_CODE === "none") {
-      document.getElementById("reportLockMsg").textContent = "첨부된 전후사진이 없는 일반 시술 안내입니다.";
+      document.getElementById("reportLockMsg").textContent = "첨부된 사진이 없는 일반 시술 안내입니다.";
       document.getElementById("reportLockBox").classList.add("hidden");
+    } else {
+      loadPhotoReportDirect();
     }
     return;
   }
