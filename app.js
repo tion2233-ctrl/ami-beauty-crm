@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.11.1 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.11.2 핵심 로직
 (function () {
-  const APP_VERSION = "3.11.1";
+  const APP_VERSION = "3.11.2";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -3355,6 +3355,7 @@
       .filter((v) => selectedVisitDate === "ALL" || v.date === selectedVisitDate)
       .sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.id - a.id);
 
+    const usedLegacyPhotoDates = new Set();
     const visitRows = sortedVisits
       .map((v) => {
         const payDetail = formatMethodDetail(v);
@@ -3362,7 +3363,13 @@
         const isRef = Boolean(v.isRefund) || amtNum < 0;
         const amtColor = isRef ? "#b52b4f" : "var(--taupe-dark)";
         const refBadge = isRef ? `<span class="badge badge-refund" style="margin-right:4px;">환불</span>` : "";
-        const dayPhotos = (c.photos || []).filter((p) => p.date === v.date);
+        const linkedPhotos = (c.photos || []).filter((p) => p.visitId != null && String(p.visitId) === String(v.id));
+        let legacyPhotos = [];
+        if (!usedLegacyPhotoDates.has(v.date)) {
+          legacyPhotos = (c.photos || []).filter((p) => p.visitId == null && p.date === v.date);
+          if (legacyPhotos.length) usedLegacyPhotoDates.add(v.date);
+        }
+        const dayPhotos = [...linkedPhotos, ...legacyPhotos];
         const dayPhotoHtml = dayPhotos.length
           ? `<div class="visit-photo-strip">${dayPhotos.map((p) => `<img src="${p.url}" class="visit-photo-thumb" title="눌러서 크게 보기 · 터치 필기" onclick="openPhotoViewer(${c.id}, 'photo', ${p.id})" alt="관리 사진" />`).join("")}</div>`
           : "";
@@ -3375,7 +3382,7 @@
           ${dayPhotoHtml}
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:flex-start;">
-          <label class="btn btn-sm btn-outline" style="cursor:pointer; margin:0;">📷 사진 추가<input type="file" accept="image/*" multiple style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'PHOTO', event, '${escapeHtml(v.date)}')" /></label>
+          <label class="btn btn-sm btn-outline" style="cursor:pointer; margin:0;">📷 사진 추가<input type="file" accept="image/*" multiple style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'PHOTO', event, '${escapeHtml(v.date)}', ${v.id})" /></label>
           ${amtNum > 0 && !isRef ? `<button type="button" class="btn btn-sm btn-danger" onclick="openRefundVisitModal(${c.id}, ${v.id})">↩ 환불</button>` : ""}
           <button type="button" class="btn btn-sm btn-outline" onclick="openEditVisitModal(${c.id}, ${v.id})">✏️ 수정</button>
           <button type="button" class="btn btn-sm btn-danger" onclick="deleteVisit(${c.id}, ${v.id})">🗑</button>
@@ -4251,7 +4258,12 @@
 
   // ================= 7곳 전체 수정 모달 (#editModal) =================
   window.closeEditModal = function () {
-    document.getElementById("editModal").classList.remove("open");
+    const modal = document.getElementById("editModal");
+    if (modal) {
+      modal.classList.remove("open");
+      const panel = modal.querySelector(".modal-panel");
+      if (panel) panel.classList.remove("annot-panel", "annot-fullscreen");
+    }
   };
 
   window.openConsentDocModal = function (cid) {
@@ -4950,7 +4962,7 @@
     });
   }
 
-  window.handleCustPhotoUpload = async function (cid, tag, event, forcedDate) {
+  window.handleCustPhotoUpload = async function (cid, tag, event, forcedDate, forcedVisitId) {
     const files = Array.from(event.target.files || []);
     if (!files.length) return;
     const c = state.customers.find((x) => x.id === cid);
@@ -4964,6 +4976,7 @@
         const compressedUrl = await compressPhotoFile(files[i]);
         const cloudUrl = await uploadMediaToCloud(compressedUrl, "jpg");
         const newPhoto = { id: Date.now() + i, tag: tag || "PHOTO", angle, date: targetDate, url: cloudUrl };
+        if (forcedVisitId != null) newPhoto.visitId = forcedVisitId;
         c.photos.unshift(newPhoto);
         selectedPhotoIds.add(newPhoto.id);
       }
@@ -5144,6 +5157,14 @@
     redrawAnnotCanvas();
   };
 
+  window.toggleAnnotFullscreen = function () {
+    const panel = document.querySelector("#editModal .modal-panel");
+    const btn = document.getElementById("annotFsBtn");
+    if (!panel) return;
+    const isFs = panel.classList.toggle("annot-fullscreen");
+    if (btn) btn.textContent = isFs ? "🗗 원래 크기" : "⛶ 전체화면 확대";
+  };
+
   window.openPhotoAnnotateModal = async function (cid, pid) {
     const c = state.customers.find((x) => x.id === cid);
     const p = c && (c.photos || []).find((x) => x.id === pid);
@@ -5158,8 +5179,17 @@
       try { URL.revokeObjectURL(annotOrigBlobUrl); } catch (e) { /* 무시 */ }
       annotOrigBlobUrl = "";
     }
+    const editModal = document.getElementById("editModal");
+    const panel = editModal ? editModal.querySelector(".modal-panel") : null;
+    if (panel) {
+      panel.classList.add("annot-panel");
+      panel.classList.remove("annot-fullscreen");
+    }
     document.getElementById("editModalBody").innerHTML = `
-      <h3 style="margin-bottom:8px;">✏️ 고객 사진 위에 시술부위 표시</h3>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <h3 style="margin:0;">✏️ 고객 사진 위에 시술부위 표시</h3>
+        <button type="button" class="btn btn-sm btn-outline" id="annotFsBtn" onclick="toggleAnnotFullscreen()">⛶ 전체화면 확대</button>
+      </div>
       <p style="font-size:12px; color:var(--muted); margin-bottom:10px;">손가락·터치펜·마우스로 얼굴/바디 사진 위에 바로 표시하고 저장하세요.</p>
       <div style="text-align:center;">
         <div class="annotate-canvas-wrap">
