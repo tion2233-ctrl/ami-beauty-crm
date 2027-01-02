@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.11.0 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.11.1 핵심 로직
 (function () {
-  const APP_VERSION = "3.11.0";
+  const APP_VERSION = "3.11.1";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -6225,7 +6225,7 @@
     const msg = [
       "[아미뷰티센터 시술 후 관리 안내]",
       "",
-      `안녕하세요, ${activeAftercareCustName || "고객"}님.`,
+      "안녕하세요 :)",
       "오늘 아미뷰티센터를 방문해 주셔서 감사합니다.",
       "",
       `■ 오늘 받으신 관리 : ${prog}`,
@@ -6233,6 +6233,7 @@
       note,
       "",
       `■ 회원권/잔여 안내 : ${rem}`,
+      ...buildSelectedReviewLines(),
       "",
       "☎ 010-9956-7972"
     ].join("\n");
@@ -6265,10 +6266,90 @@
     alert(`'${activeAftercarePresetKey}' 주의사항 기본 문구가 저장되었습니다!`);
   };
 
+  const DEFAULT_REVIEW_LINKS = {
+    daangn: "",
+    naver: "https://tion2233-ctrl.github.io/ami-beauty-crm/naver-review.html",
+    google: "https://tion2233-ctrl.github.io/ami-beauty-crm/review.html"
+  };
+  const selectedReviewPlatforms = new Set();
+
+  function getReviewLinks() {
+    return { ...DEFAULT_REVIEW_LINKS, ...(state.reviewLinks || {}) };
+  }
+
+  function buildSelectedReviewLines() {
+    const links = getReviewLinks();
+    const labels = { daangn: "🥕 당근 후기", naver: "💚 네이버 후기", google: "🌐 구글 후기" };
+    const picked = ["daangn", "naver", "google"]
+      .filter((k) => selectedReviewPlatforms.has(k) && links[k])
+      .map((k) => `• ${labels[k]} : ${links[k]}`);
+    if (!picked.length) return [];
+    return ["", "■ 소중한 후기 남기기 :", ...picked];
+  }
+
+  window.renderAftercareReviewChips = function () {
+    const box = document.getElementById("atReviewChipsBox");
+    if (!box) return;
+    const links = getReviewLinks();
+    const items = [
+      { key: "daangn", label: "🥕 당근 후기" },
+      { key: "naver", label: "💚 네이버 후기" },
+      { key: "google", label: "🌐 구글 후기" }
+    ];
+    box.innerHTML = items.map((it) => {
+      const on = selectedReviewPlatforms.has(it.key);
+      const missing = !links[it.key];
+      const style = on ? "background:var(--taupe); color:#fff; border-color:var(--taupe);" : "";
+      return `<button type="button" class="quick-treat-chip" style="${style}" onclick="toggleAftercareReviewPlatform('${it.key}')">${it.label}${missing ? " (링크 등록)" : (on ? " ✓" : "")}</button>`;
+    }).join("");
+  };
+
+  window.toggleAftercareReviewPlatform = function (key) {
+    const links = getReviewLinks();
+    if (!links[key]) {
+      window.toggleReviewLinksEditor(true);
+      alert("아직 링크가 등록되지 않았습니다. 아래 칸에 링크를 입력하고 [후기 링크 저장]을 눌러주세요!");
+      return;
+    }
+    if (selectedReviewPlatforms.has(key)) selectedReviewPlatforms.delete(key);
+    else selectedReviewPlatforms.add(key);
+    window.renderAftercareReviewChips();
+    window.updateAftercarePreview();
+  };
+
+  window.toggleReviewLinksEditor = function (forceOpen) {
+    const ed = document.getElementById("atReviewLinksEditor");
+    if (!ed) return;
+    const openNow = typeof forceOpen === "boolean" ? forceOpen : ed.classList.contains("hidden");
+    ed.classList.toggle("hidden", !openNow);
+    if (openNow) {
+      const links = getReviewLinks();
+      const d = document.getElementById("revLinkDaangn");
+      const n = document.getElementById("revLinkNaver");
+      const g = document.getElementById("revLinkGoogle");
+      if (d) d.value = links.daangn || "";
+      if (n) n.value = links.naver || "";
+      if (g) g.value = links.google || "";
+    }
+  };
+
+  window.saveReviewLinksFromModal = function () {
+    const d = (document.getElementById("revLinkDaangn")?.value || "").trim();
+    const n = (document.getElementById("revLinkNaver")?.value || "").trim();
+    const g = (document.getElementById("revLinkGoogle")?.value || "").trim();
+    state.reviewLinks = { daangn: d, naver: n, google: g };
+    saveState();
+    if (d) selectedReviewPlatforms.add("daangn");
+    window.toggleReviewLinksEditor(false);
+    window.renderAftercareReviewChips();
+    window.updateAftercarePreview();
+  };
+
   window.openAftercareAlimtalkModal = function (cid) {
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
     selectedAftercareGuideUrls.clear();
+    selectedReviewPlatforms.clear();
     activeAftercareCustName = c.name || "고객";
     activeAftercarePresetKey = "리프팅·티리온";
     const presets = getAftercarePresets();
@@ -6321,6 +6402,19 @@
         </div>
         <div id="atGuideChipsBox" class="at-guide-chips"></div>
       </div>
+      <div class="field">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+          <label style="margin:0;">⭐ 후기 링크 함께 보내기 (선택)</label>
+          <button type="button" class="btn btn-sm btn-outline" onclick="toggleReviewLinksEditor()">🔗 링크 설정</button>
+        </div>
+        <div id="atReviewChipsBox" class="quick-treat-chips" style="margin-top:6px;"></div>
+        <div id="atReviewLinksEditor" class="hidden" style="background:#faf8f5; border:1px solid var(--line); border-radius:8px; padding:10px; margin-top:8px;">
+          <div class="field" style="margin-bottom:6px;"><label style="font-size:11px;">🥕 당근 후기 링크</label><input type="url" id="revLinkDaangn" placeholder="https://www.daangn.com/..." /></div>
+          <div class="field" style="margin-bottom:6px;"><label style="font-size:11px;">💚 네이버 후기 링크</label><input type="url" id="revLinkNaver" /></div>
+          <div class="field" style="margin-bottom:8px;"><label style="font-size:11px;">🌐 구글 후기 링크</label><input type="url" id="revLinkGoogle" /></div>
+          <button type="button" class="btn btn-sm" onclick="saveReviewLinksFromModal()">후기 링크 저장</button>
+        </div>
+      </div>
       <div id="atPreviewBox" class="at-preview-box"></div>
       <div class="modal-sticky-foot">
         <button type="button" class="btn btn-outline" onclick="closeEditModal()">취소</button>
@@ -6330,6 +6424,7 @@
     `;
     document.getElementById("editModal").classList.add("open");
     window.renderAftercareGuideChips();
+    window.renderAftercareReviewChips();
     window.updateAftercarePreview();
   };
 
@@ -6341,7 +6436,7 @@
     const note = (document.getElementById("atAftercareNote")?.value || "").trim() || "보습과 자외선 차단에 신경 써 주세요.";
     const rem = (document.getElementById("atRemInput")?.value || "").trim() || "일반 관리 완료";
     return [
-      `안녕하세요, ${custName || "고객"}님 :)`,
+      "안녕하세요 :)",
       "오늘 아미뷰티센터를 방문해 주셔서 감사합니다.",
       "",
       `■ 오늘 받으신 관리 : ${prog}`,
@@ -6349,6 +6444,7 @@
       note,
       "",
       `■ 회원권/잔여 안내 : ${rem}`,
+      ...buildSelectedReviewLines(),
       "",
       "궁금한 점이 있으시면 언제든 편하게 연락 주세요!",
       "☎ 010-9956-7972"
