@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.9.8 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.9.9 핵심 로직
 (function () {
-  const APP_VERSION = "3.9.8";
+  const APP_VERSION = "3.9.9";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -24,6 +24,7 @@
   let loginRole = "staff"; // admin | staff | guest
   let tomorrowSmsMessages = [];
   let selectedCustId = null;
+  let consentTargetCustId = null;
   let lastCloudLoadAt = 0;
   let memoAutoTimer = null;
   let versionTimerStarted = false;
@@ -2540,6 +2541,49 @@
     clearSig();
     const agree = document.getElementById("agreeTerms");
     if (agree) agree.checked = false;
+    consentTargetCustId = null;
+    updateConsentTargetBanner();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  function updateConsentTargetBanner() {
+    const banner = document.getElementById("consentTargetBanner");
+    const txt = document.getElementById("consentTargetBannerText");
+    const subBtn = document.getElementById("consentSubmitBtn");
+    const c = consentTargetCustId != null ? (state.customers || []).find((x) => x.id === consentTargetCustId) : null;
+    if (c) {
+      if (txt) {
+        txt.innerHTML = `🔗 기존 고객 차트 연결됨: <b>${escapeHtml(c.name)}</b> (${escapeHtml(c.phone || "연락처 없음")}) — 저장 시 신규 생성 없이 이 고객 차트에 바로 반영됩니다.`;
+      }
+      if (banner) banner.classList.remove("hidden");
+      if (subBtn && !subBtn.disabled) subBtn.textContent = `${c.name}님 차트에 동의서 저장`;
+    } else {
+      if (banner) banner.classList.add("hidden");
+      if (subBtn && !subBtn.disabled) subBtn.textContent = "동의서 제출 및 저장";
+    }
+  }
+
+  window.clearConsentTargetCust = function () {
+    consentTargetCustId = null;
+    updateConsentTargetBanner();
+  };
+
+  window.openConsentForCust = function (custId) {
+    const c = (state.customers || []).find((x) => x.id === custId);
+    if (!c) return;
+    resetConsentForm(false);
+    consentTargetCustId = c.id;
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v || "";
+    };
+    setVal("cName", c.name);
+    setVal("cPhone", c.phone && c.phone !== "연락처 미등록" ? c.phone : "");
+    setVal("cBirth", c.birth);
+    setVal("cJob", c.job);
+    setVal("cAddr", c.address);
+    updateConsentTargetBanner();
+    switchView("consent", true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -2594,17 +2638,24 @@
       const phone = document.getElementById("cPhone").value.trim();
       const normPhone = phone.replace(/\D/g, "");
       const normName = name.replace(/\s+/g, "").toLowerCase();
-      let cust = state.customers.find((c) => {
-        const cp = String(c.phone || "").replace(/\D/g, "");
-        return (normPhone && cp === normPhone) || (phone && c.phone === phone);
-      });
+      let cust = null;
+      if (consentTargetCustId != null) {
+        cust = state.customers.find((c) => c.id === consentTargetCustId) || null;
+      }
+      const isLinkedTarget = Boolean(consentTargetCustId != null && cust && cust.id === consentTargetCustId);
+      if (!cust) {
+        cust = state.customers.find((c) => {
+          const cp = String(c.phone || "").replace(/\D/g, "");
+          return (normPhone && cp === normPhone) || (phone && c.phone === phone);
+        }) || null;
+      }
       if (!cust && normName) {
         cust = state.customers.find((c) => {
           const cn = String(c.name || "").replace(/\s+/g, "").toLowerCase();
           const cp = String(c.phone || "").replace(/\D/g, "");
           const noPhone = !cp || String(c.phone || "").trim() === "연락처 미등록";
           return cn === normName && noPhone;
-        });
+        }) || null;
       }
       if (!cust) {
         cust = normalizeCustomer({ id: Date.now(), name, phone });
@@ -2612,10 +2663,14 @@
       }
       cust.name = name;
       if (phone) cust.phone = phone;
-      cust.birth = document.getElementById("cBirth").value.trim();
-      cust.job = document.getElementById("cJob").value.trim();
-      cust.address = document.getElementById("cAddr").value.trim();
-      cust.visit_path = getChecked("visit_path").join(", ");
+      const birthVal = document.getElementById("cBirth").value.trim();
+      const jobVal = document.getElementById("cJob").value.trim();
+      const addrVal = document.getElementById("cAddr").value.trim();
+      const visitPathVal = getChecked("visit_path").join(", ");
+      if (birthVal) cust.birth = birthVal;
+      if (jobVal) cust.job = jobVal;
+      if (addrVal) cust.address = addrVal;
+      if (visitPathVal) cust.visit_path = visitPathVal;
       cust.consent_date = todayISO(0);
 
       let typeLabel = "일반 관리 동의서";
@@ -2693,7 +2748,7 @@
       renderCalendar();
       renderCustomerList();
       renderCustomerDetail();
-      alert(`${typeLabel} 저장 및 고객 자동 등록이 완료되었습니다!`);
+      alert(isLinkedTarget ? `${cust.name}님 차트에 ${typeLabel} 저장이 완료되었습니다!` : `${typeLabel} 저장 및 고객 등록이 완료되었습니다!`);
       if (!guestMode) switchView("chart", true);
     } catch (err) {
       console.error("전자동의서 저장 실패:", err);
@@ -2701,7 +2756,7 @@
     } finally {
       if (subBtn) {
         subBtn.disabled = false;
-        subBtn.textContent = "동의서 제출 및 고객 자동 등록";
+        updateConsentTargetBanner();
       }
     }
   });
@@ -3023,8 +3078,8 @@
 
     const hasConsentDoc = Boolean((c.consents && c.consents.length) || c.signature || c.consent_date || (c.diagrams && (c.diagrams.face || c.diagrams.body)));
     const consentStatusHtml = hasConsentDoc
-      ? `<span class="badge b-ok">✅ 동의서 작성완료</span><button type="button" class="btn btn-sm btn-outline" onclick="openConsentDocModal(${c.id})">📄 동의서 보기</button>`
-      : `<span class="badge" style="background:#eee8e1; color:#7a6f67;">동의서 미작성</span>`;
+      ? `<span class="badge b-ok">✅ 동의서 작성완료</span><button type="button" class="btn btn-sm btn-outline" onclick="openConsentDocModal(${c.id})">📄 동의서 보기</button><button type="button" class="btn btn-sm btn-outline" onclick="openConsentForCust(${c.id})">✍️ 추가 작성</button>`
+      : `<span class="badge" style="background:#eee8e1; color:#7a6f67;">동의서 미작성</span><button type="button" class="btn btn-sm" style="background:#2f855a; color:#fff; border-color:#2f855a;" onclick="openConsentForCust(${c.id})">✍️ 동의서 작성</button>`;
 
     // 고객 사진첩 (날짜 탭 필터 적용, 클릭 시 확대 모달 / 좌상단 선택 버튼으로 카톡 전송 사진 선택)
     const filteredPhotos = (c.photos || []).filter((p) => selectedVisitDate === "ALL" || p.date === selectedVisitDate);

@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.9.8" />
+  <link rel="stylesheet" href="app.css?v=3.9.9" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -47,7 +47,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.9.8</span>
+            <span>CLOUD EDITION v3.9.9</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -113,6 +113,14 @@
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-outline" onclick="resetConsentForm(true)">🗑 새로 쓰기</button>
             <button id="guestBackBtn" class="btn btn-sm btn-outline hidden" onclick="logoutApp()">잠금 화면으로</button>
+          </div>
+        </div>
+
+        <div id="consentTargetBanner" class="consent-target-banner hidden">
+          <span id="consentTargetBannerText"></span>
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-outline" onclick="switchView('chart', true)">← 차트로 돌아가기</button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="clearConsentTargetCust()">연결 해제 (신규 작성)</button>
           </div>
         </div>
 
@@ -251,7 +259,7 @@
             </div>
           </div>
 
-          <button type="submit" id="consentSubmitBtn" class="btn-full" style="padding:16px; font-size:17px;">동의서 제출 및 고객 자동 등록</button>
+          <button type="submit" id="consentSubmitBtn" class="btn-full" style="padding:16px; font-size:17px;">동의서 제출 및 저장</button>
         </form>
       </section>
 
@@ -423,7 +431,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.9.8"></script>
-  <script src="app.js?v=3.9.8"></script>
+  <script src="menu-data.js?v=3.9.9"></script>
+  <script src="app.js?v=3.9.9"></script>
 </body>
 </html>
