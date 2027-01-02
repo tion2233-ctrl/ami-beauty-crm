@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.10.1 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.10.2 핵심 로직
 (function () {
-  const APP_VERSION = "3.10.1";
+  const APP_VERSION = "3.10.2";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -32,6 +32,10 @@
   let notebookWatchReqId = null;
   let notebookWatchCount = 0;
   let memoDirtyCustId = null;
+  let adminTabletPollTimer = null;
+  let pendingAdminTabletQueue = null;
+  let dismissedAdminReqId = null;
+  const mySentTabletReqIds = new Set();
   let lastCloudLoadAt = 0;
   let memoAutoTimer = null;
   let versionTimerStarted = false;
@@ -552,6 +556,7 @@
     if (!modalOpen && !isTyping && Date.now() - lastCloudLoadAt > 60000) {
       window.loadCloudState(false);
     }
+    pollAdminTabletAlert();
   });
 
   // ================= 로그인 (30일 자동 로그인 유지) =================
@@ -589,6 +594,10 @@
       versionTimerStarted = true;
       setInterval(checkAppVersion, 180000);
     }
+    dismissedAdminReqId = null;
+    hideAdminTabletAlert();
+    pollAdminTabletAlert();
+    startAdminTabletAlertPolling();
   }
 
   window.tryLogin = function () {
@@ -614,6 +623,8 @@
   });
 
   window.openGuestConsent = function () {
+    stopAdminTabletAlertPolling();
+    hideAdminTabletAlert();
     guestMode = true;
     loginRole = "guest";
     tabletLastReqId = null;
@@ -632,6 +643,8 @@
   window.logoutApp = function () {
     stopTabletQueuePolling();
     stopNotebookTabletWatch();
+    stopAdminTabletAlertPolling();
+    hideAdminTabletAlert();
     try { localStorage.removeItem(AUTH_KEY); } catch (e) { /* 무시 */ }
     document.getElementById("pinInput").value = "";
     document.getElementById("appShell").classList.add("hidden");
@@ -2740,6 +2753,7 @@
     }
     if (memoDirtyCustId === custId) memoDirtyCustId = null;
     const reqId = String(Date.now());
+    mySentTabletReqIds.add(reqId);
     const q = {
       reqId,
       custId: c.id,
@@ -2765,6 +2779,61 @@
     await saveTabletQueue(null);
     const banner = document.getElementById("tabletSendBanner");
     if (banner) banner.classList.add("hidden");
+  };
+
+  function hideAdminTabletAlert() {
+    pendingAdminTabletQueue = null;
+    const el = document.getElementById("adminTabletAlert");
+    if (el) el.classList.add("hidden");
+  }
+
+  async function pollAdminTabletAlert() {
+    if (guestMode || document.visibilityState === "hidden") return;
+    const shell = document.getElementById("appShell");
+    if (!shell || shell.classList.contains("hidden")) return;
+    const q = await fetchTabletQueue();
+    if (!q || q.status !== "pending" || mySentTabletReqIds.has(q.reqId) || q.reqId === dismissedAdminReqId || notebookWatchReqId === q.reqId) {
+      hideAdminTabletAlert();
+      return;
+    }
+    pendingAdminTabletQueue = q;
+    const txt = document.getElementById("adminTabletAlertText");
+    if (txt) {
+      txt.innerHTML = `📱 <b>${escapeHtml(q.name || "고객")}</b>님 (${escapeHtml(q.phone || "연락처 없음")}) 시술동의서 요청이 도착했습니다!`;
+    }
+    const el = document.getElementById("adminTabletAlert");
+    if (el) el.classList.remove("hidden");
+  }
+
+  function startAdminTabletAlertPolling() {
+    stopAdminTabletAlertPolling();
+    adminTabletPollTimer = setInterval(pollAdminTabletAlert, 4000);
+  }
+
+  function stopAdminTabletAlertPolling() {
+    if (adminTabletPollTimer) {
+      clearInterval(adminTabletPollTimer);
+      adminTabletPollTimer = null;
+    }
+  }
+
+  window.dismissAdminTabletAlert = function () {
+    if (pendingAdminTabletQueue) dismissedAdminReqId = pendingAdminTabletQueue.reqId;
+    hideAdminTabletAlert();
+  };
+
+  window.acceptAdminTabletConsent = function () {
+    const q = pendingAdminTabletQueue;
+    if (!q) return;
+    stopAdminTabletAlertPolling();
+    hideAdminTabletAlert();
+    guestMode = true;
+    loginRole = "guest";
+    document.getElementById("guestBackBtn").classList.remove("hidden");
+    applyRoleUI();
+    switchView("consent");
+    applyTabletQueueToForm(q);
+    startTabletQueuePolling();
   };
 
   window.openConsentForCust = function (custId) {

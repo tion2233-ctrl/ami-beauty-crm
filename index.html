@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.10.1" />
+  <link rel="stylesheet" href="app.css?v=3.10.2" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -47,7 +47,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.10.1</span>
+            <span>CLOUD EDITION v3.10.2</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -65,6 +65,13 @@
     </aside>
 
     <main class="main-area">
+      <div id="adminTabletAlert" class="admin-tablet-alert hidden">
+        <span id="adminTabletAlertText"></span>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" style="background:#fff; color:#1d6b38; border-color:#fff; font-weight:700;" onclick="acceptAdminTabletConsent()">✍️ 손님용 동의서 열기</button>
+          <button type="button" class="btn btn-sm btn-outline" style="color:#fff; border-color:rgba(255,255,255,0.6); background:transparent;" onclick="dismissAdminTabletAlert()">닫기</button>
+        </div>
+      </div>
       <!-- 1. 예약 캘린더 (PC 주간 + 모바일 아이폰 iCloud 스타일 일간·월간) -->
       <section id="view-calendar" class="tab-view active">
         <div class="page-head">
@@ -441,7 +448,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.10.1"></script>
-  <script src="app.js?v=3.10.1"></script>
+  <script src="menu-data.js?v=3.10.2"></script>
+  <script src="app.js?v=3.10.2"></script>
 </body>
 </html>
