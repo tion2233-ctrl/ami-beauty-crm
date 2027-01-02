@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.10.0 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.10.1 핵심 로직
 (function () {
-  const APP_VERSION = "3.10.0";
+  const APP_VERSION = "3.10.1";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -2424,7 +2424,12 @@
     { id: "pq11", text: "피부 감염(활동하지 않더라도 헤르페스, 화농성 여드름) 등이 있습니까? (콜드플라즈마 가능)", warnOnYes: true },
     { id: "pq12", text: "자가면역질환이나 면역 체계에 영향을 미치는 질병을 앓은 적이 있습니까?", warnOnYes: true },
     { id: "pq13", text: "술(음주) 또는 담배(흡연)를 하십니까?", warnOnYes: false },
-    { id: "pq_photo", text: "홍보용 사진 촬영에 동의하십니까? (동의 시 4만원 상당 선물 증정) *", warnOnYes: false }
+    {
+      id: "pq_photo",
+      text: "홍보용 사진촬영에 동의하십니까? *",
+      sub: "시술부위만 부분적으로 편집하여 사용합니다.\n동의해 주시고 네이버 포토 리뷰 작성 시 5만원 상당 사은품을 증정해 드립니다.",
+      warnOnYes: false
+    }
   ];
 
   const pqBox = document.getElementById("plasmaQuestionsBox");
@@ -2436,6 +2441,12 @@
       const txt = document.createElement("div");
       txt.className = "plasma-q-text";
       txt.textContent = `${idx + 1}. ${q.text}`;
+      if (q.sub) {
+        const subEl = document.createElement("div");
+        subEl.style.cssText = "font-size:11.5px; color:var(--muted); font-weight:400; margin-top:4px; line-height:1.5; white-space:pre-line;";
+        subEl.textContent = q.sub;
+        txt.appendChild(subEl);
+      }
       const opts = document.createElement("div");
       opts.className = "plasma-q-opts";
       ["예", "아니오"].forEach((val) => {
