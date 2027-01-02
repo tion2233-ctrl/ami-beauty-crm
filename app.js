@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.11.4 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.11.5 핵심 로직
 (function () {
-  const APP_VERSION = "3.11.4";
+  const APP_VERSION = "3.11.5";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -6765,57 +6765,6 @@
     }
   };
 
-  async function buildAftercareTextCardFile(custName, msg) {
-    const W = 900;
-    const padX = 56;
-    const maxW = W - padX * 2;
-    const tmp = document.createElement("canvas").getContext("2d");
-    tmp.font = "600 28px 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif";
-    const rawLines = String(msg || "").split("\n");
-    const wrapped = [];
-    for (const line of rawLines) {
-      if (!line.trim()) {
-        wrapped.push("");
-        continue;
-      }
-      let cur = "";
-      for (const ch of line) {
-        if (tmp.measureText(cur + ch).width > maxW) {
-          wrapped.push(cur);
-          cur = ch;
-        } else {
-          cur += ch;
-        }
-      }
-      if (cur) wrapped.push(cur);
-    }
-    const lineH = 42;
-    const H = Math.max(540, 175 + wrapped.length * lineH + 70);
-    const cvs = document.createElement("canvas");
-    cvs.width = W;
-    cvs.height = H;
-    const ctx = cvs.getContext("2d");
-    ctx.fillStyle = "#fbf8f5";
-    ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = "#d8cabd";
-    ctx.lineWidth = 4;
-    ctx.strokeRect(18, 18, W - 36, H - 36);
-    ctx.fillStyle = "#5c4a3e";
-    ctx.fillRect(18, 18, W - 36, 96);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "700 32px 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif";
-    ctx.fillText("AMI BEAUTY CENTER · 시술 후 관리 안내", padX, 78);
-    ctx.fillStyle = "#2c2623";
-    ctx.font = "600 28px 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif";
-    let y = 166;
-    for (const l of wrapped) {
-      if (l) ctx.fillText(l, padX, y);
-      y += lineH;
-    }
-    const blob = await new Promise((resolve) => cvs.toBlob(resolve, "image/jpeg", 0.92));
-    return new File([blob], `amibeauty_${custName || "care"}_00_안내문구.jpg`, { type: "image/jpeg" });
-  }
-
   window.shareAftercareToMyKakao = async function (cid) {
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
@@ -6824,11 +6773,27 @@
     const allUrls = [...custPhotoUrls, ...guideUrls];
     const msg = buildAftercareShareText(c.name);
 
+    // 안내 글씨 + 클릭 링크 클립보드 자동 복사 (모바일/태블릿 폴백 포함)
+    let copied = false;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(msg);
+        copied = true;
       }
-    } catch (e) { /* 클립보드 미지원 시 무시 */ }
+    } catch (e) { /* 폴백 시도 */ }
+    if (!copied) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = msg;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      } catch (e2) { /* 무시 */ }
+    }
 
     const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
     const btn = document.getElementById("atMyKakaoBtn");
@@ -6875,8 +6840,7 @@
         const jpgBlob = rawBlob.type && rawBlob.type.startsWith("image/") ? rawBlob : new Blob([rawBlob], { type: "image/jpeg" });
         return new File([jpgBlob], `amibeauty_${c.name || "care"}_${idx + 1}.jpg`, { type: "image/jpeg" });
       }));
-      const textCardFile = await buildAftercareTextCardFile(c.name, msg);
-      const files = [textCardFile, ...photoFiles];
+      const files = photoFiles;
       if (isMobile && navigator.canShare && navigator.canShare({ files })) {
         try {
           // 카톡 사진 누락 방지: files만 단독 공유 (안내 문구는 클립보드에 복사 완료)
@@ -6914,7 +6878,7 @@
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
-      alert(`안내 문구가 복사되었고 사진 ${files.length}장이 저장되었습니다.\n카톡 채팅창에 붙여넣기(Ctrl+V)하고 저장된 사진을 올려 보내세요!`);
+      alert(`안내 글씨·후기 링크가 복사되었고 사진 ${files.length}장이 저장되었습니다.\n카톡 채팅창에 붙여넣기(Ctrl+V)하고 저장된 사진을 올려 보내세요!`);
     } catch (err) {
       alert("사진 준비 중 오류가 발생했습니다: " + (err.message || err));
     } finally {
