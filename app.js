@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.11.3 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.11.4 핵심 로직
 (function () {
-  const APP_VERSION = "3.11.3";
+  const APP_VERSION = "3.11.4";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -3321,72 +3321,111 @@
       </button>`)
       .join("");
 
-    // 보유 회원권 (횟수권) + 사용 날짜 배지 + +1/-1 조정 + 환불 + 수정/양도/삭제
+    // 보유 회원권 (횟수권) + 상단 강조 카드 + 접힘 관리 메뉴
+    const availPkgs = (c.packages || []).filter((p) => Number(p.used || 0) < Number(p.total || 0));
     const pkgRows = (c.packages || [])
       .map((p) => {
         const usedDates = Array.isArray(p.used_dates) ? p.used_dates : [];
         const datesHtml = usedDates.length
-          ? `<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${usedDates.map((ud, i) => `<span style="display:inline-flex; align-items:center; gap:3px; font-size:10px; background:#f3ede5; padding:1px 6px; border-radius:4px;">${i + 1}회: ${escapeHtml(ud)}<button type="button" onclick="removePackageUsedDate(${c.id}, ${p.id}, ${i})" title="이 회차 날짜 삭제" style="border:none; background:none; color:#a33; font-weight:700; cursor:pointer; padding:0 2px; font-size:11px; line-height:1;">×</button></span>`).join("")}</div>`
+          ? `<div style="margin-top:5px; display:flex; flex-wrap:wrap; gap:4px;">${usedDates.map((ud, i) => `<span style="display:inline-flex; align-items:center; gap:3px; font-size:10px; background:#f3ede5; padding:1px 6px; border-radius:4px;">${i + 1}회: ${escapeHtml(ud)}<button type="button" onclick="removePackageUsedDate(${c.id}, ${p.id}, ${i})" title="이 회차 날짜 삭제" style="border:none; background:none; color:#a33; font-weight:700; cursor:pointer; padding:0 2px; font-size:11px; line-height:1;">×</button></span>`).join("")}</div>`
           : "";
         const refundTag = p.refunded ? `<span class="badge badge-refund" style="margin-left:4px;">환불완료</span>` : "";
         const transferTag = p.transferredTo ? `<span class="badge" style="background:#eee; color:#555; margin-left:4px;">${escapeHtml(p.transferredTo)}님 양도</span>` : "";
+        const rem = Math.max(0, Number(p.total || 0) - Number(p.used || 0));
+        const remPill = rem > 0
+          ? `<span class="pkg-rem-pill">남은 ${rem}회</span>`
+          : `<span class="pkg-rem-pill empty">소진 완료</span>`;
         return `
-      <div class="visit-row" style="flex-wrap:wrap;">
+      <div class="pkg-card-top">
         <div style="flex:1; min-width:200px;">
-          <b>${escapeHtml(p.name)}</b> ${refundTag}${transferTag} <span style="font-size:12px; color:var(--muted);">(${escapeHtml(p.method || "카드")} · ${Number(p.amount || 0).toLocaleString()}원)</span><br />
-          <span style="font-size:11px; color:var(--muted);">등록일 ${escapeHtml(p.date || "-")} · 남은 횟수 <b>${Math.max(0, p.total - p.used)}회</b></span>
+          <b>${escapeHtml(p.name)}</b> ${remPill}${refundTag}${transferTag}<br />
+          <span style="font-size:11px; color:var(--muted);">${p.used}/${p.total}회 사용 · 등록일 ${escapeHtml(p.date || "-")} · ${escapeHtml(p.method || "카드")} ${Number(p.amount || 0).toLocaleString()}원</span>
           ${datesHtml}
         </div>
-        <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
-          <b>${p.used} / ${p.total}회</b>
-          <button type="button" class="btn btn-sm" onclick="deductSession(${c.id}, ${p.id})" ${p.used >= p.total ? "disabled style='opacity:0.4'" : ""}>오늘 1회 사용</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="openAdjustPackageModal(${c.id}, ${p.id}, 1)" title="횟수 추가 또는 오차감 복구">+1 추가</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="openAdjustPackageModal(${c.id}, ${p.id}, -1)" title="노쇼·수동 차감" ${p.used >= p.total ? "disabled style='opacity:0.4'" : ""}>-1 차감</button>
-          ${!p.refunded && p.used < p.total ? `<button type="button" class="btn btn-sm btn-danger" onclick="openRefundPackageModal(${c.id}, ${p.id})">↩ 환불</button>` : ""}
-          <button type="button" class="btn btn-sm btn-outline" onclick="openEditPackageModal(${c.id}, ${p.id})">✏️ 수정</button>
-          <button type="button" class="btn btn-sm btn-danger" onclick="deletePackage(${c.id}, ${p.id})">🗑</button>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" style="background:#2f855a; color:#fff; border-color:#2f855a;" onclick="startUsePackageInForm(${c.id}, ${p.id})" ${rem <= 0 ? "disabled style='opacity:0.4; background:#2f855a; color:#fff;'" : ""}>✅ 오늘 1회 사용 + 메모</button>
+          <details class="pkg-more-menu">
+            <summary class="btn btn-sm btn-outline">⚙️ 관리</summary>
+            <div class="pkg-more-pop">
+              <button type="button" class="btn btn-sm" onclick="deductSession(${c.id}, ${p.id})" ${rem <= 0 ? "disabled style='opacity:0.4'" : ""}>⚡ 메모 없이 즉시 1회 차감</button>
+              <button type="button" class="btn btn-sm btn-outline" onclick="openAdjustPackageModal(${c.id}, ${p.id}, 1)">+1 추가 (복구)</button>
+              <button type="button" class="btn btn-sm btn-outline" onclick="openAdjustPackageModal(${c.id}, ${p.id}, -1)" ${rem <= 0 ? "disabled style='opacity:0.4'" : ""}>-1 수동 차감</button>
+              ${!p.refunded && rem > 0 ? `<button type="button" class="btn btn-sm btn-danger" onclick="openRefundPackageModal(${c.id}, ${p.id})">↩ 환불</button>` : ""}
+              <button type="button" class="btn btn-sm btn-outline" onclick="openEditPackageModal(${c.id}, ${p.id})">✏️ 수정 · 양도</button>
+              <button type="button" class="btn btn-sm btn-danger" onclick="deletePackage(${c.id}, ${p.id})">🗑 회원권 삭제</button>
+            </div>
+          </details>
         </div>
       </div>`;
       })
       .join("");
 
-    // 방문 · 시술 · 결제 이력 (날짜 탭 필터 적용)
+    // 방문 · 시술 · 결제 이력 (날짜별 묶음 + 유형 뱃지)
     const sortedVisits = [...(c.visits || [])]
       .filter((v) => selectedVisitDate === "ALL" || v.date === selectedVisitDate)
       .sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.id - a.id);
 
     const usedLegacyPhotoDates = new Set();
-    const visitRows = sortedVisits
-      .map((v) => {
-        const payDetail = formatMethodDetail(v);
-        const amtNum = Number(v.amount || 0);
-        const isRef = Boolean(v.isRefund) || amtNum < 0;
-        const amtColor = isRef ? "#b52b4f" : "var(--taupe-dark)";
-        const refBadge = isRef ? `<span class="badge badge-refund" style="margin-right:4px;">환불</span>` : "";
-        const linkedPhotos = (c.photos || []).filter((p) => p.visitId != null && String(p.visitId) === String(v.id));
-        let legacyPhotos = [];
-        if (!usedLegacyPhotoDates.has(v.date)) {
-          legacyPhotos = (c.photos || []).filter((p) => p.visitId == null && p.date === v.date);
-          if (legacyPhotos.length) usedLegacyPhotoDates.add(v.date);
-        }
-        const dayPhotos = [...linkedPhotos, ...legacyPhotos];
-        const dayPhotoHtml = dayPhotos.length
-          ? `<div class="visit-photo-strip">${dayPhotos.map((p) => `<img src="${p.url}" class="visit-photo-thumb" title="눌러서 크게 보기 · 터치 필기" onclick="openPhotoViewer(${c.id}, 'photo', ${p.id})" alt="관리 사진" />`).join("")}</div>`
-          : "";
+    const visitDayMap = new Map();
+    sortedVisits.forEach((v) => {
+      const dt = v.date || "날짜 미상";
+      if (!visitDayMap.has(dt)) visitDayMap.set(dt, []);
+      visitDayMap.get(dt).push(v);
+    });
+    const visitRows = Array.from(visitDayMap.entries())
+      .map(([dt, dayItems]) => {
+        const dayPaid = dayItems.reduce((sum, x) => {
+          const a = Number(x.amount || 0);
+          return a > 0 && !x.isRefund ? sum + a : sum;
+        }, 0);
+        const rowsHtml = dayItems
+          .map((v) => {
+            const payDetail = formatMethodDetail(v);
+            const amtNum = Number(v.amount || 0);
+            const isRef = Boolean(v.isRefund) || amtNum < 0;
+            const amtColor = isRef ? "#b52b4f" : "var(--taupe-dark)";
+            const cleanM = cleanMethodName(v.method);
+            let typeBadge = `<span class="badge vbadge-memo">📝 관리</span>`;
+            if (isRef) typeBadge = `<span class="badge badge-refund">↩ 환불</span>`;
+            else if (cleanM === "회원권 차감") typeBadge = `<span class="badge vbadge-use">✅ 횟수권 사용</span>`;
+            else if (String(v.name || "").includes("회 등록")) typeBadge = `<span class="badge vbadge-newpkg">🎟️ 횟수권 등록</span>`;
+            else if (v.isPrepaidCharge || cleanM === "선불액 차감") typeBadge = `<span class="badge vbadge-prepaid">💰 선불</span>`;
+            else if (amtNum > 0) typeBadge = `<span class="badge vbadge-pay">💳 결제</span>`;
+
+            const linkedPhotos = (c.photos || []).filter((p) => p.visitId != null && String(p.visitId) === String(v.id));
+            let legacyPhotos = [];
+            if (!usedLegacyPhotoDates.has(v.date)) {
+              legacyPhotos = (c.photos || []).filter((p) => p.visitId == null && p.date === v.date);
+              if (legacyPhotos.length) usedLegacyPhotoDates.add(v.date);
+            }
+            const dayPhotos = [...linkedPhotos, ...legacyPhotos];
+            const dayPhotoHtml = dayPhotos.length
+              ? `<div class="visit-photo-strip">${dayPhotos.map((p) => `<img src="${p.url}" class="visit-photo-thumb" title="눌러서 크게 보기 · 터치 필기" onclick="openPhotoViewer(${c.id}, 'photo', ${p.id})" alt="관리 사진" />`).join("")}</div>`
+              : "";
+            return `
+          <div class="visit-row" style="flex-wrap:wrap;">
+            <div style="flex:1; min-width:200px;">
+              ${typeBadge}<span style="font-size:11px; color:var(--muted);">${escapeHtml(v.staff || "")}</span><br />
+              <b>${escapeHtml(v.name)}</b> — <span style="color:${amtColor}; font-weight:700;">${amtNum.toLocaleString()}원</span> (${payDetail})
+              ${v.memo ? `<div style="font-size:12px; color:var(--muted); margin-top:4px; white-space:pre-wrap;">📝 ${escapeHtml(v.memo)}</div>` : ""}
+              ${dayPhotoHtml}
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:flex-start;">
+              <label class="btn btn-sm btn-outline" style="cursor:pointer; margin:0;">📷 사진 추가<input type="file" accept="image/*" multiple style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'PHOTO', event, '${escapeHtml(v.date)}', ${v.id})" /></label>
+              ${amtNum > 0 && !isRef ? `<button type="button" class="btn btn-sm btn-danger" onclick="openRefundVisitModal(${c.id}, ${v.id})">↩ 환불</button>` : ""}
+              <button type="button" class="btn btn-sm btn-outline" onclick="openEditVisitModal(${c.id}, ${v.id})">✏️ 수정</button>
+              <button type="button" class="btn btn-sm btn-danger" onclick="deleteVisit(${c.id}, ${v.id})">🗑</button>
+            </div>
+          </div>`;
+          })
+          .join("");
         return `
-      <div class="visit-row" style="flex-wrap:wrap;">
-        <div style="flex:1; min-width:200px;">
-          <span style="font-size:11px; color:var(--muted);">${escapeHtml(v.date)} · ${escapeHtml(v.staff || "")}</span><br />
-          ${refBadge}<b>${escapeHtml(v.name)}</b> — <span style="color:${amtColor}; font-weight:700;">${amtNum.toLocaleString()}원</span> (${payDetail})
-          ${v.memo ? `<div style="font-size:12px; color:var(--muted); margin-top:4px; white-space:pre-wrap;">📝 ${escapeHtml(v.memo)}</div>` : ""}
-          ${dayPhotoHtml}
+      <div class="visit-day-group">
+        <div class="visit-day-head">
+          <span>📅 ${escapeHtml(dt)}</span>
+          <span>${dayPaid > 0 ? `결제 ${dayPaid.toLocaleString()}원 · ` : ""}${dayItems.length}건</span>
         </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:flex-start;">
-          <label class="btn btn-sm btn-outline" style="cursor:pointer; margin:0;">📷 사진 추가<input type="file" accept="image/*" multiple style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'PHOTO', event, '${escapeHtml(v.date)}', ${v.id})" /></label>
-          ${amtNum > 0 && !isRef ? `<button type="button" class="btn btn-sm btn-danger" onclick="openRefundVisitModal(${c.id}, ${v.id})">↩ 환불</button>` : ""}
-          <button type="button" class="btn btn-sm btn-outline" onclick="openEditVisitModal(${c.id}, ${v.id})">✏️ 수정</button>
-          <button type="button" class="btn btn-sm btn-danger" onclick="deleteVisit(${c.id}, ${v.id})">🗑</button>
-        </div>
+        ${rowsHtml}
       </div>`;
       })
       .join("");
@@ -3522,13 +3561,25 @@
         </div>
       </div>
 
-      <!-- + 오늘 관리 · 결제 바로 기록 (카드 / 카드+현금 복합결제 지원) -->
-      <div style="background:#faf8f5; border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:18px;">
+      <!-- 보유 회원권 (횟수권) — 상단 강조 배치 -->
+      <div style="background:#faf8f5; border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:16px;">
+        <b style="font-size:13px; display:block; margin-bottom:8px; color:var(--taupe-dark);">🎟️ 보유 회원권 · 잔여 횟수 (${(c.packages || []).length}건)</b>
+        ${pkgRows || '<div style="font-size:12px; color:var(--muted);">보유 회원권 없음 (아래에서 「🎟️ 새 횟수권 등록」을 눌러 등록할 수 있습니다)</div>'}
+      </div>
+
+      <!-- + 오늘 관리 · 결제 바로 기록 (3탭: 횟수권 사용 / 단건 결제 / 새 횟수권 등록) -->
+      <div id="recFormBox" style="background:#faf8f5; border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:18px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
           <b style="font-size:14px; color:var(--taupe-dark);">+ 오늘 관리 · 결제 바로 기록</b>
           <button type="button" class="btn btn-sm btn-outline" onclick="toggleMenuPicker()">
             ${menuPickerOpen ? "📋 메뉴판 접기" : "📋 메뉴판에서 불러오기"}
           </button>
+        </div>
+
+        <div class="rec-mode-tabs">
+          <button type="button" id="recTabUsePkg" class="rec-mode-tab ${availPkgs.length ? "has-pkg" : ""}" onclick="setRecMode(${c.id}, 'use_pkg')">✅ 횟수권 사용${availPkgs.length ? ` (${availPkgs.length})` : ""}</button>
+          <button type="button" id="recTabSingle" class="rec-mode-tab" onclick="setRecMode(${c.id}, 'single')">💳 단건 결제</button>
+          <button type="button" id="recTabNewPkg" class="rec-mode-tab" onclick="setRecMode(${c.id}, 'new_pkg')">🎟️ 새 횟수권 등록</button>
         </div>
 
         <div id="menuPickerBox" style="display:${menuPickerOpen ? "block" : "none"}; background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px;">
@@ -3542,6 +3593,16 @@
           </div>
         </div>
 
+        <div id="recPkgWrap" class="field" style="display:none; background:#fff; border:1.5px solid #8bc49f; border-radius:8px; padding:10px; margin-bottom:10px;">
+          <label>차감할 보유 회원권 선택 (저장 시 자동으로 1회 차감됩니다)</label>
+          <select id="recPkgId" onchange="onRecPkgChange(${c.id})">
+            ${availPkgs.length
+              ? availPkgs.map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (현재 ${p.used}/${p.total}회 · 남은 ${p.total - p.used}회)</option>`).join("")
+              : '<option value="">차감 가능한 보유 회원권이 없습니다</option>'
+            }
+          </select>
+        </div>
+
         <div class="grid-2">
           <div class="field"><label>날짜</label><input type="date" id="recDate" value="${selectedVisitDate !== "ALL" ? selectedVisitDate : todayISO(0)}" /></div>
           <div class="field" style="position:relative;">
@@ -3552,8 +3613,8 @@
           </div>
         </div>
         <div class="grid-3">
-          <div class="field"><label>총 결제금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="recAmount" placeholder="0" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="formatMoneyInput(this)" /></div>
-          <div class="field">
+          <div class="field" id="recAmountField"><label>총 결제금액 (원)</label><input type="text" inputmode="numeric" class="amt-input" id="recAmount" placeholder="0" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="formatMoneyInput(this)" /></div>
+          <div class="field" id="recTypeField" style="display:none;">
             <label>유형</label>
             <select id="recType" onchange="onRecTypeChange()">
               <option value="single">단건 관리·결제</option>
@@ -3569,7 +3630,7 @@
           </label>
         </div>
         <div class="grid-2">
-          <div class="field">
+          <div class="field" id="recMethodField">
             <label>결제수단</label>
             <select id="recMethod" onchange="onRecMethodChange(${c.id})">
               <option value="카드">카드</option>
@@ -3590,15 +3651,6 @@
             </select>
           </div>
         </div>
-        <div id="recPkgWrap" class="field" style="display:none; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:10px;">
-          <label>차감할 보유 회원권 선택 (저장 시 자동으로 1회 차감됩니다)</label>
-          <select id="recPkgId" onchange="onRecPkgChange(${c.id})">
-            ${(c.packages || []).filter((p) => p.used < p.total).length
-              ? (c.packages || []).filter((p) => p.used < p.total).map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (현재 ${p.used}/${p.total}회 · 남은 ${p.total - p.used}회)</option>`).join("")
-              : '<option value="">차감 가능한 보유 회원권이 없습니다</option>'
-            }
-          </select>
-        </div>
         <div id="recPrepaidHint" class="prepaid-hint-box" style="display:none;">
           현재 잔여 선불액: <b>${prepaid.toLocaleString()}원</b> (잔액 초과 시 차감 불가)
         </div>
@@ -3608,13 +3660,7 @@
           <div class="field" style="margin-bottom:0;"><label>미수금 (외상 · 원)</label><input type="text" inputmode="numeric" class="amt-input" id="recUnpaidAmt" value="0" onfocus="if(this.value==='0')this.value=''" onblur="if(this.value==='')this.value='0'" oninput="formatMoneyInput(this); syncSplitTotal()" /></div>
         </div>
         <div class="field"><label>관리 메모</label><textarea id="recMemo" class="big-memo" rows="3" placeholder="부위·샷수·피부반응 등 자유 메모"></textarea></div>
-        <button type="button" class="btn-full" onclick="saveVisitOrPackage(${c.id})">관리 · 결제 기록 저장</button>
-      </div>
-
-      <!-- 보유 회원권 (횟수권) -->
-      <div style="margin-bottom:18px;">
-        <b style="font-size:13px; display:block; margin-bottom:8px;">보유 회원권 · 잔여 횟수 (${(c.packages || []).length}건)</b>
-        ${pkgRows || '<div style="font-size:12px; color:var(--muted);">보유 회원권 없음</div>'}
+        <button type="button" id="recSubmitBtn" class="btn-full" onclick="saveVisitOrPackage(${c.id})">관리 · 결제 기록 저장</button>
       </div>
 
       <!-- 날짜별 방문 · 관리 · 결제 타임라인 -->
@@ -3641,8 +3687,84 @@
         <div class="photo-grid">${photosHtml || '<div style="font-size:12px; color:var(--muted); grid-column:1/-1;">저장된 사진 없음</div>'}</div>
       </div>
     `;
+    setRecMode(c.id, availPkgs.length ? "use_pkg" : "single");
     renderAlimtalkPanel();
   }
+
+  window.setRecMode = function (cid, mode, pkgId) {
+    const tabUse = document.getElementById("recTabUsePkg");
+    const tabSingle = document.getElementById("recTabSingle");
+    const tabNew = document.getElementById("recTabNewPkg");
+    if (tabUse) tabUse.classList.toggle("active", mode === "use_pkg");
+    if (tabSingle) tabSingle.classList.toggle("active", mode === "single");
+    if (tabNew) tabNew.classList.toggle("active", mode === "new_pkg");
+
+    const recType = document.getElementById("recType");
+    const recMethod = document.getElementById("recMethod");
+    const recAmount = document.getElementById("recAmount");
+    const amtField = document.getElementById("recAmountField");
+    const methodField = document.getElementById("recMethodField");
+    const pkgWrap = document.getElementById("recPkgWrap");
+    const sesWrap = document.getElementById("recSesWrap");
+    const firstWrap = document.getElementById("recUseFirstWrap");
+    const splitWrap = document.getElementById("splitPayWrap");
+    const prepHint = document.getElementById("recPrepaidHint");
+    const submitBtn = document.getElementById("recSubmitBtn");
+    const nameEl = document.getElementById("recName");
+
+    if (mode === "use_pkg") {
+      if (recType) recType.value = "single";
+      if (recMethod) recMethod.value = "회원권 차감";
+      if (recAmount) recAmount.value = "0";
+      if (amtField) amtField.style.display = "none";
+      if (methodField) methodField.style.display = "none";
+      if (splitWrap) splitWrap.style.display = "none";
+      if (prepHint) prepHint.style.display = "none";
+      if (sesWrap) sesWrap.style.display = "none";
+      if (firstWrap) firstWrap.style.display = "none";
+      if (pkgWrap) pkgWrap.style.display = "block";
+      const sel = document.getElementById("recPkgId");
+      if (sel && pkgId != null) sel.value = String(pkgId);
+      if (submitBtn) submitBtn.textContent = "✅ 횟수권 1회 차감 + 기록 저장";
+      window.onRecPkgChange(cid);
+    } else if (mode === "new_pkg") {
+      if (recType) recType.value = "package";
+      if (recMethod && recMethod.value === "회원권 차감") recMethod.value = "카드";
+      if (amtField) amtField.style.display = "block";
+      if (methodField) methodField.style.display = "block";
+      if (pkgWrap) pkgWrap.style.display = "none";
+      if (sesWrap) sesWrap.style.display = "block";
+      if (firstWrap) firstWrap.style.display = "block";
+      if (nameEl && nameEl.dataset.autofilled === "1") {
+        nameEl.value = "";
+        nameEl.dataset.autofilled = "";
+      }
+      if (submitBtn) submitBtn.textContent = "🎟️ 새 횟수권 등록 저장";
+      window.onRecMethodChange(cid);
+    } else {
+      if (recType) recType.value = "single";
+      if (recMethod && recMethod.value === "회원권 차감") recMethod.value = "카드";
+      if (amtField) amtField.style.display = "block";
+      if (methodField) methodField.style.display = "block";
+      if (pkgWrap) pkgWrap.style.display = "none";
+      if (sesWrap) sesWrap.style.display = "none";
+      if (firstWrap) firstWrap.style.display = "none";
+      if (nameEl && nameEl.dataset.autofilled === "1") {
+        nameEl.value = "";
+        nameEl.dataset.autofilled = "";
+      }
+      if (submitBtn) submitBtn.textContent = "💳 관리 · 결제 기록 저장";
+      window.onRecMethodChange(cid);
+    }
+  };
+
+  window.startUsePackageInForm = function (cid, pid) {
+    window.setRecMode(cid, "use_pkg", pid);
+    const box = document.getElementById("recFormBox");
+    if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const memoEl = document.getElementById("recMemo");
+    if (memoEl) memoEl.focus();
+  };
 
   window.onRecTypeChange = function () {
     const isPkg = document.getElementById("recType").value === "package";
@@ -3719,12 +3841,18 @@
     const sesMap = { p1: 1, p3: 3, p5: 5 };
     const cnt = sesMap[sesType] || 1;
     const price = selectedMenuItem[sesType] || 0;
+    if (typeof window.setRecMode === "function" && selectedCustId != null) {
+      window.setRecMode(selectedCustId, cnt > 1 ? "new_pkg" : "single");
+    }
     const recName = document.getElementById("recName");
     const recAmount = document.getElementById("recAmount");
     const recType = document.getElementById("recType");
     const recTotalSes = document.getElementById("recTotalSes");
     const recSesWrap = document.getElementById("recSesWrap");
-    if (recName) recName.value = selectedMenuItem.name;
+    if (recName) {
+      recName.value = selectedMenuItem.name;
+      recName.dataset.autofilled = "";
+    }
     if (recAmount) recAmount.value = formatMoney(price);
     if (recType) {
       recType.value = cnt > 1 ? "package" : "single";
@@ -4036,10 +4164,12 @@
   };
 
   window.deletePackage = function (cid, pid) {
-    if (!confirm("이 회원권을 삭제할까요?")) return;
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
-    c.packages = (c.packages || []).filter((p) => p.id !== pid);
+    const p = (c.packages || []).find((x) => x.id === pid);
+    const pname = p ? p.name : "이 회원권";
+    if (!confirm(`⚠️ 정말 '${pname}' 회원권을 삭제할까요?\n(남은 횟수 정보가 사라집니다. 실수였다면 취소를 누르세요)`)) return;
+    c.packages = (c.packages || []).filter((x) => x.id !== pid);
     saveState();
     renderCustomerList();
     renderCustomerDetail();
