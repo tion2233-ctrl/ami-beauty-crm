@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.9.9 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.10.0 핵심 로직
 (function () {
-  const APP_VERSION = "3.9.9";
+  const APP_VERSION = "3.10.0";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -25,6 +25,13 @@
   let tomorrowSmsMessages = [];
   let selectedCustId = null;
   let consentTargetCustId = null;
+  let activeTabletQueue = null;
+  let tabletPollTimer = null;
+  let tabletLastReqId = null;
+  let notebookWatchTimer = null;
+  let notebookWatchReqId = null;
+  let notebookWatchCount = 0;
+  let memoDirtyCustId = null;
   let lastCloudLoadAt = 0;
   let memoAutoTimer = null;
   let versionTimerStarted = false;
@@ -478,6 +485,30 @@
     return true;
   }
 
+  async function fetchTabletQueue() {
+    try {
+      const res = await fetch(`${ICLOUD_API_BASE}/crm/tablet-queue?pin=${encodeURIComponent(API_PIN)}&t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return null;
+      const doc = await res.json();
+      return doc && doc.queue ? doc.queue : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function saveTabletQueue(queueObj) {
+    try {
+      const res = await fetch(`${ICLOUD_API_BASE}/crm/tablet-queue`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: API_PIN, queue: queueObj })
+      });
+      return res.ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
   // ================= 새 버전 자동 알림 & 탭 복귀 자동 동기화 (v2.8) =================
   window.showUpdateBanner = function (newVer) {
     if (newVer) window._latestAppVer = newVer;
@@ -585,6 +616,8 @@
   window.openGuestConsent = function () {
     guestMode = true;
     loginRole = "guest";
+    tabletLastReqId = null;
+    activeTabletQueue = null;
     document.getElementById("loginScreen").classList.add("hidden");
     document.getElementById("appShell").classList.remove("hidden");
     document.getElementById("guestBackBtn").classList.remove("hidden");
@@ -592,9 +625,13 @@
     applyRoleUI();
     switchView("consent");
     loadCloudState(false);
+    pollTabletQueue();
+    startTabletQueuePolling();
   };
 
   window.logoutApp = function () {
+    stopTabletQueuePolling();
+    stopNotebookTabletWatch();
     try { localStorage.removeItem(AUTH_KEY); } catch (e) { /* 무시 */ }
     document.getElementById("pinInput").value = "";
     document.getElementById("appShell").classList.add("hidden");
@@ -2550,13 +2587,19 @@
     const banner = document.getElementById("consentTargetBanner");
     const txt = document.getElementById("consentTargetBannerText");
     const subBtn = document.getElementById("consentSubmitBtn");
+    const backBtn = document.getElementById("consentBackChartBtn");
+    if (backBtn) backBtn.classList.toggle("hidden", guestMode);
     const c = consentTargetCustId != null ? (state.customers || []).find((x) => x.id === consentTargetCustId) : null;
-    if (c) {
+    const targetName = c ? c.name : (activeTabletQueue && activeTabletQueue.custId === consentTargetCustId ? activeTabletQueue.name : "");
+    const targetPhone = c ? c.phone : (activeTabletQueue && activeTabletQueue.custId === consentTargetCustId ? activeTabletQueue.phone : "");
+    if (targetName) {
       if (txt) {
-        txt.innerHTML = `🔗 기존 고객 차트 연결됨: <b>${escapeHtml(c.name)}</b> (${escapeHtml(c.phone || "연락처 없음")}) — 저장 시 신규 생성 없이 이 고객 차트에 바로 반영됩니다.`;
+        txt.innerHTML = guestMode
+          ? `🔗 <b>${escapeHtml(targetName)}</b>님 시술동의서 — 아래 내용 확인 후 서명해 주세요.`
+          : `🔗 기존 고객 차트 연결됨: <b>${escapeHtml(targetName)}</b> (${escapeHtml(targetPhone || "연락처 없음")}) — 저장 시 신규 생성 없이 이 고객 차트에 바로 반영됩니다.`;
       }
       if (banner) banner.classList.remove("hidden");
-      if (subBtn && !subBtn.disabled) subBtn.textContent = `${c.name}님 차트에 동의서 저장`;
+      if (subBtn && !subBtn.disabled) subBtn.textContent = guestMode ? `${targetName}님 동의서 제출` : `${targetName}님 차트에 동의서 저장`;
     } else {
       if (banner) banner.classList.add("hidden");
       if (subBtn && !subBtn.disabled) subBtn.textContent = "동의서 제출 및 저장";
@@ -2565,7 +2608,152 @@
 
   window.clearConsentTargetCust = function () {
     consentTargetCustId = null;
+    activeTabletQueue = null;
     updateConsentTargetBanner();
+  };
+
+  function applyTabletQueueToForm(q) {
+    if (!q) return;
+    resetConsentForm(false);
+    activeTabletQueue = q;
+    tabletLastReqId = q.reqId;
+    consentTargetCustId = q.custId;
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v || "";
+    };
+    setVal("cName", q.name);
+    setVal("cPhone", q.phone && q.phone !== "연락처 미등록" ? q.phone : "");
+    setVal("cBirth", q.birth);
+    setVal("cJob", q.job);
+    setVal("cAddr", q.address);
+    updateConsentTargetBanner();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function pollTabletQueue() {
+    if (!guestMode) return;
+    const q = await fetchTabletQueue();
+    if (!q || q.status !== "pending") return;
+    if (q.reqId === tabletLastReqId) return;
+    if (sigSigned) return;
+    applyTabletQueueToForm(q);
+  }
+
+  function startTabletQueuePolling() {
+    stopTabletQueuePolling();
+    tabletPollTimer = setInterval(pollTabletQueue, 3000);
+  }
+
+  function stopTabletQueuePolling() {
+    if (tabletPollTimer) {
+      clearInterval(tabletPollTimer);
+      tabletPollTimer = null;
+    }
+  }
+
+  function stopNotebookTabletWatch() {
+    if (notebookWatchTimer) {
+      clearInterval(notebookWatchTimer);
+      notebookWatchTimer = null;
+    }
+    notebookWatchReqId = null;
+    notebookWatchCount = 0;
+  }
+
+  function setTabletSendBanner(htmlText, isDone) {
+    const banner = document.getElementById("tabletSendBanner");
+    const txt = document.getElementById("tabletSendBannerText");
+    const actions = document.getElementById("tabletSendBannerActions");
+    if (!banner || !txt) return;
+    txt.innerHTML = htmlText;
+    banner.classList.toggle("done", Boolean(isDone));
+    if (actions) actions.classList.toggle("hidden", Boolean(isDone));
+    banner.classList.remove("hidden");
+  }
+
+  function startNotebookTabletWatch(reqId, custId, custName) {
+    stopNotebookTabletWatch();
+    notebookWatchReqId = reqId;
+    notebookWatchCount = 0;
+    notebookWatchTimer = setInterval(async () => {
+      if (++notebookWatchCount > 600) {
+        stopNotebookTabletWatch();
+        return;
+      }
+      const q = await fetchTabletQueue();
+      if (!q || q.reqId !== reqId) {
+        stopNotebookTabletWatch();
+        const b = document.getElementById("tabletSendBanner");
+        if (b) b.classList.add("hidden");
+        return;
+      }
+      if (q.status === "done") {
+        stopNotebookTabletWatch();
+        const memoEl = document.getElementById("memoField");
+        const keepMemo = (memoDirtyCustId != null && selectedCustId === memoDirtyCustId && memoEl)
+          ? { custId: memoDirtyCustId, text: memoEl.value }
+          : null;
+        await window.loadCloudState(false);
+        if (keepMemo) {
+          const tc = (state.customers || []).find((x) => x.id === keepMemo.custId);
+          if (tc && tc.memo !== keepMemo.text) {
+            tc.memo = keepMemo.text;
+            saveState();
+            renderCustomerDetail();
+          }
+        }
+        setTabletSendBanner(`✅ <b>${escapeHtml(custName)}</b>님 태블릿 동의서 작성이 완료되어 차트에 자동 반영되었습니다!`, true);
+        await saveTabletQueue(null);
+        setTimeout(() => {
+          if (!notebookWatchTimer) {
+            const b = document.getElementById("tabletSendBanner");
+            if (b) b.classList.add("hidden");
+          }
+        }, 6000);
+      }
+    }, 3000);
+  }
+
+  window.sendConsentToTablet = async function (custId) {
+    const c = (state.customers || []).find((x) => x.id === custId);
+    if (!c) return;
+    const memoEl = document.getElementById("memoField");
+    if (selectedCustId === custId && memoEl && c.memo !== memoEl.value) {
+      c.memo = memoEl.value;
+    }
+    const pushed = await pushStateToCloud();
+    if (!pushed) {
+      alert("클라우드 저장에 실패해 태블릿 전송을 중단했습니다. 네트워크를 확인해 주세요.");
+      return;
+    }
+    if (memoDirtyCustId === custId) memoDirtyCustId = null;
+    const reqId = String(Date.now());
+    const q = {
+      reqId,
+      custId: c.id,
+      name: c.name || "",
+      phone: c.phone && c.phone !== "연락처 미등록" ? c.phone : "",
+      birth: c.birth || "",
+      job: c.job || "",
+      address: c.address || "",
+      status: "pending",
+      createdAt: new Date().toISOString()
+    };
+    const ok = await saveTabletQueue(q);
+    if (!ok) {
+      alert("태블릿 전송에 실패했습니다. 잠시 후 다시 시도해 주세요.");
+      return;
+    }
+    setTabletSendBanner(`📱 태블릿으로 <b>${escapeHtml(c.name)}</b>님 동의서를 보냈습니다 — 손님 서명이 끝나면 자동으로 차트에 반영됩니다.`, false);
+    startNotebookTabletWatch(reqId, c.id, c.name);
+  };
+
+  window.cancelTabletConsentSend = async function () {
+    stopNotebookTabletWatch();
+    await saveTabletQueue(null);
+    const banner = document.getElementById("tabletSendBanner");
+    if (banner) banner.classList.add("hidden");
   };
 
   window.openConsentForCust = function (custId) {
@@ -2744,11 +2932,17 @@
         alert("이 기기에는 임시 저장되었으나 클라우드 서버 전송에 실패했습니다.\n네트워크 확인 후 다시 한 번 제출하거나 동기화를 눌러주세요.");
         return;
       }
+      if (activeTabletQueue && activeTabletQueue.reqId) {
+        await saveTabletQueue({ ...activeTabletQueue, status: "done", completedAt: new Date().toISOString() });
+        activeTabletQueue = null;
+      }
       resetConsentForm(false);
       renderCalendar();
       renderCustomerList();
       renderCustomerDetail();
-      alert(isLinkedTarget ? `${cust.name}님 차트에 ${typeLabel} 저장이 완료되었습니다!` : `${typeLabel} 저장 및 고객 등록이 완료되었습니다!`);
+      alert(guestMode
+        ? `감사합니다! ${cust.name}님 ${typeLabel} 제출이 완료되었습니다.`
+        : (isLinkedTarget ? `${cust.name}님 차트에 ${typeLabel} 저장이 완료되었습니다!` : `${typeLabel} 저장 및 고객 등록이 완료되었습니다!`));
       if (!guestMode) switchView("chart", true);
     } catch (err) {
       console.error("전자동의서 저장 실패:", err);
@@ -3078,8 +3272,8 @@
 
     const hasConsentDoc = Boolean((c.consents && c.consents.length) || c.signature || c.consent_date || (c.diagrams && (c.diagrams.face || c.diagrams.body)));
     const consentStatusHtml = hasConsentDoc
-      ? `<span class="badge b-ok">✅ 동의서 작성완료</span><button type="button" class="btn btn-sm btn-outline" onclick="openConsentDocModal(${c.id})">📄 동의서 보기</button><button type="button" class="btn btn-sm btn-outline" onclick="openConsentForCust(${c.id})">✍️ 추가 작성</button>`
-      : `<span class="badge" style="background:#eee8e1; color:#7a6f67;">동의서 미작성</span><button type="button" class="btn btn-sm" style="background:#2f855a; color:#fff; border-color:#2f855a;" onclick="openConsentForCust(${c.id})">✍️ 동의서 작성</button>`;
+      ? `<span class="badge b-ok">✅ 동의서 작성완료</span><button type="button" class="btn btn-sm btn-outline" onclick="openConsentDocModal(${c.id})">📄 동의서 보기</button><button type="button" class="btn btn-sm" style="background:#1976d2; color:#fff; border-color:#1976d2;" onclick="sendConsentToTablet(${c.id})">📱 태블릿 추가전송</button><button type="button" class="btn btn-sm btn-outline" onclick="openConsentForCust(${c.id})">✍️ 여기서 추가</button>`
+      : `<span class="badge" style="background:#eee8e1; color:#7a6f67;">동의서 미작성</span><button type="button" class="btn btn-sm" style="background:#2f855a; color:#fff; border-color:#2f855a;" onclick="sendConsentToTablet(${c.id})">📱 태블릿 전송</button><button type="button" class="btn btn-sm btn-outline" onclick="openConsentForCust(${c.id})">✍️ 여기서 작성</button>`;
 
     // 고객 사진첩 (날짜 탭 필터 적용, 클릭 시 확대 모달 / 좌상단 선택 버튼으로 카톡 전송 사진 선택)
     const filteredPhotos = (c.photos || []).filter((p) => selectedVisitDate === "ALL" || p.date === selectedVisitDate);
@@ -3393,6 +3587,7 @@
   }
 
   window.scheduleMemoAutoSave = function (cid) {
+    memoDirtyCustId = cid;
     const statusEl = document.getElementById("memoSaveStatus");
     if (statusEl) statusEl.textContent = "입력 중...";
     clearTimeout(memoAutoTimer);
@@ -3402,6 +3597,7 @@
       if (!c || !field) return;
       c.memo = field.value;
       saveState();
+      if (memoDirtyCustId === cid) memoDirtyCustId = null;
       const nowTxt = new Date().toTimeString().slice(0, 8);
       const stEl = document.getElementById("memoSaveStatus");
       if (stEl) stEl.textContent = `✓ 자동 저장됨 (${nowTxt})`;
@@ -3414,6 +3610,7 @@
     if (!c) return;
     c.memo = document.getElementById("memoField").value;
     saveState();
+    if (memoDirtyCustId === cid) memoDirtyCustId = null;
     const stEl = document.getElementById("memoSaveStatus");
     if (stEl) stEl.textContent = `✓ 저장됨 (${new Date().toTimeString().slice(0, 8)})`;
     alert("메모가 저장되었습니다.");

@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.9.9" />
+  <link rel="stylesheet" href="app.css?v=3.10.0" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -47,7 +47,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.9.9</span>
+            <span>CLOUD EDITION v3.10.0</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -119,7 +119,7 @@
         <div id="consentTargetBanner" class="consent-target-banner hidden">
           <span id="consentTargetBannerText"></span>
           <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm btn-outline" onclick="switchView('chart', true)">← 차트로 돌아가기</button>
+            <button type="button" id="consentBackChartBtn" class="btn btn-sm btn-outline" onclick="switchView('chart', true)">← 차트로 돌아가기</button>
             <button type="button" class="btn btn-sm btn-outline" onclick="clearConsentTargetCust()">연결 해제 (신규 작성)</button>
           </div>
         </div>
@@ -280,6 +280,12 @@
           <button type="button" class="btn btn-sm" onclick="openQuickCustModal()">+ 고객 추가</button>
           <button type="button" class="btn btn-sm btn-outline" id="toggleCustListBtn" onclick="toggleCustListDrawer()">📋 전체 목록</button>
         </div>
+        <div id="tabletSendBanner" class="tablet-send-banner hidden">
+          <span id="tabletSendBannerText"></span>
+          <div id="tabletSendBannerActions" style="display:flex; gap:6px; align-items:center;">
+            <button type="button" class="btn btn-sm btn-outline" onclick="cancelTabletConsentSend()">전송 취소</button>
+          </div>
+        </div>
         <div class="crm-split" id="crmSplit">
           <div class="card" id="custListCard">
             <div style="display:flex; gap:6px; margin-bottom:10px;">
@@ -431,7 +437,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.9.9"></script>
-  <script src="app.js?v=3.9.9"></script>
+  <script src="menu-data.js?v=3.10.0"></script>
+  <script src="app.js?v=3.10.0"></script>
 </body>
 </html>
