@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>아미뷰티 프로 CRM · 클라우드 통합 관리</title>
   <link rel="icon" href="assets/logo_dark.jpg" />
-  <link rel="stylesheet" href="app.css?v=3.10.2" />
+  <link rel="stylesheet" href="app.css?v=3.11.0" />
 </head>
 <body>
   <!-- 새 버전 자동 알림 배너 (v2.8) -->
@@ -47,7 +47,7 @@
           <img src="assets/logo_dark.jpg" alt="로고" />
           <div>
             <b>AMI BEAUTY CRM</b>
-            <span>CLOUD EDITION v3.10.2</span>
+            <span>CLOUD EDITION v3.11.0</span>
             <div id="roleBadge" style="font-size:10px; color:#f3ede5; margin-top:2px;"></div>
           </div>
         </div>
@@ -152,24 +152,45 @@
           </div>
 
           <div class="card" id="consentSecGeneral">
-            <h3 style="margin-bottom:12px;">2. 페이스 &amp; 바디 &amp; 건강 체크</h3>
-            <label style="font-size:13px; font-weight:700;">1) 피부 상태</label>
-            <div class="chips" data-group="skin_type"></div>
-            <label style="font-size:13px; font-weight:700;">2) 피부 고민</label>
-            <div class="chips" data-group="skin_concern"></div>
-            <label style="font-size:13px; font-weight:700;">3) 기타 참고 사항</label>
-            <div class="chips" data-group="face_note"></div>
-            <label style="font-size:13px; font-weight:700;">4) 현재 바디고민</label>
-            <div class="chips" data-group="body_concern"></div>
-            <label style="font-size:13px; font-weight:700;">5) 바디시술 경험</label>
-            <div class="chips" data-group="body_exp"></div>
-            <label style="font-size:13px; font-weight:700;">6) 바디관리 중요 포인트 / 7) 원하는 변화</label>
-            <div class="chips" data-group="body_goal"></div>
-            <label style="font-size:13px; font-weight:700;">8) 병력 / 9) 복용약 / 알러지 / 술·담배</label>
-            <div class="chips" data-group="medical_history"></div>
-            <div class="chips" data-group="medications"></div>
-            <div class="chips" data-group="allergy"></div>
-            <div class="chips" data-group="lifestyle"></div>
+            <h3 style="margin-bottom:10px;">2. 관리 부위 및 건강 체크</h3>
+            <div class="area-mode-tabs" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+              <button type="button" class="ctype-tab active" data-area="face" onclick="switchConsentAreaMode('face')">✨ 페이스 관리</button>
+              <button type="button" class="ctype-tab" data-area="body" onclick="switchConsentAreaMode('body')">💪 바디 관리</button>
+              <button type="button" class="ctype-tab" data-area="both" onclick="switchConsentAreaMode('both')">✨ 페이스 + 바디</button>
+            </div>
+
+            <div id="consentAreaFace">
+              <label style="font-size:13px; font-weight:700;">1) 피부 상태</label>
+              <div class="chips" data-group="skin_type"></div>
+              <label style="font-size:13px; font-weight:700;">2) 피부 고민</label>
+              <div class="chips" data-group="skin_concern"></div>
+              <div class="field" style="margin-top:8px;">
+                <label>페이스 직접 입력 (기타 고민·참고사항)</label>
+                <input type="text" id="cFaceCustom" placeholder="(직접 입력: 예 - 볼 처짐, 홍조 심함, 특정 부위 고민)" />
+              </div>
+            </div>
+
+            <div id="consentAreaBody" class="hidden">
+              <label style="font-size:13px; font-weight:700;">1) 현재 바디고민</label>
+              <div class="chips" data-group="body_concern"></div>
+              <label style="font-size:13px; font-weight:700;">2) 바디시술 경험</label>
+              <div class="chips" data-group="body_exp"></div>
+              <label style="font-size:13px; font-weight:700;">3) 바디관리 중요 포인트 / 원하는 변화</label>
+              <div class="chips" data-group="body_goal"></div>
+              <div class="field" style="margin-top:8px;">
+                <label>바디 직접 입력 (기타 고민·원하는 변화)</label>
+                <input type="text" id="cBodyCustom" placeholder="(직접 입력: 예 - 승모근 뭉침, 웨딩 팔뚝 집중)" />
+              </div>
+            </div>
+
+            <div style="border-top:1px dashed var(--line); margin:14px 0 10px; padding-top:12px;">
+              <label style="font-size:13px; font-weight:700; display:block; margin-bottom:8px;">공용 건강 · 참고 체크 (병력 / 복용약 / 알러지 / 생활습관)</label>
+              <div class="chips" data-group="medical_history"></div>
+              <div class="chips" data-group="medications"></div>
+              <div class="chips" data-group="allergy"></div>
+              <div class="chips" data-group="lifestyle"></div>
+            </div>
+
             <label style="font-size:13px; font-weight:700; display:block; margin-bottom:2px;">홍보용 사진촬영에 동의하십니까? *</label>
             <p style="font-size:12px; color:var(--muted); margin-bottom:8px; line-height:1.55;">
               시술부위만 부분적으로 편집하여 사용합니다.<br />
@@ -215,31 +236,7 @@
           </div>
 
           <div class="card">
-            <h3 style="margin-bottom:6px;">3. 시술 부위 표시 (페이스 · 바디)</h3>
-            <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
-              도안 위와 양옆 빈 여백 어디든 손가락이나 터치펜으로 자유롭게 표시·메모하세요. (여백 메모까지 통째로 저장됩니다)
-            </p>
-            <div class="diagram-tabs">
-              <button type="button" class="d-tab active" data-diag="face" onclick="switchDiagram('face')">페이스</button>
-              <button type="button" class="d-tab" data-diag="body" onclick="switchDiagram('body')">바디 (앞·뒤)</button>
-            </div>
-            <div class="diagram-stage" id="diagramStage">
-              <img id="diagBgImg" src="assets/diagram_face.png?v=2.5" alt="시술 부위 도안" />
-              <canvas id="diagramCanvas" width="960" height="540"></canvas>
-            </div>
-            <div class="diagram-tools">
-              <button type="button" class="btn btn-sm btn-outline diag-color-btn diag-tool-active" onclick="setDiagramColor('#d23044', this)">🔴 빨강</button>
-              <button type="button" class="btn btn-sm btn-outline diag-color-btn" onclick="setDiagramColor('#22201e', this)">⚫ 검정</button>
-              <button type="button" class="btn btn-sm btn-outline diag-color-btn" onclick="setDiagramColor('#1f5fbf', this)">🔵 파랑</button>
-              <button type="button" class="btn btn-sm btn-outline diag-width-btn diag-tool-active" onclick="setDiagramWidth(2.5, this)">얇게</button>
-              <button type="button" class="btn btn-sm btn-outline diag-width-btn" onclick="setDiagramWidth(5.5, this)">굵게</button>
-              <button type="button" class="btn btn-sm btn-outline" onclick="setDiagramMode('eraser')" id="btnModeEraser">🧽 지우개</button>
-              <button type="button" class="btn btn-sm btn-outline" onclick="clearCurrentDiagram()">현재 도안 지우기</button>
-            </div>
-          </div>
-
-          <div class="card">
-            <h3 style="margin-bottom:10px;">4. 약관 및 전자 서명</h3>
+            <h3 style="margin-bottom:10px;">3. 약관 및 전자 서명</h3>
             <div id="termsGeneralTrial" style="background:#faf8f5; border:1px solid var(--line); padding:12px 14px; border-radius:8px; font-size:12px; color:var(--muted); margin-bottom:12px; line-height:1.7;">
               • 등록하신 케어는 타인에게 양도가 가능합니다.<br />
               • 사후관리와 추후 발생할 수 있는 부작용 및 치료에 대한 책임은 전적으로 본인에게 있습니다.<br />
@@ -448,7 +445,7 @@
     <div class="modal-panel" id="tomorrowSmsBody" style="width:540px; max-height:85vh; overflow-y:auto;"></div>
   </div>
 
-  <script src="menu-data.js?v=3.10.2"></script>
-  <script src="app.js?v=3.10.2"></script>
+  <script src="menu-data.js?v=3.11.0"></script>
+  <script src="app.js?v=3.11.0"></script>
 </body>
 </html>

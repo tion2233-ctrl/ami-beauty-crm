@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.10.2 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.11.0 핵심 로직
 (function () {
-  const APP_VERSION = "3.10.2";
+  const APP_VERSION = "3.11.0";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -343,11 +343,13 @@
       visit_path: c.visit_path || "",
       skin_type: c.skin_type || [],
       skin_concern: c.skin_concern || [],
+      face_custom: c.face_custom || "",
       face_note: c.face_note || [],
       recent_proc: Array.isArray(c.recent_proc) ? c.recent_proc : [],
       body_concern: c.body_concern || [],
       body_exp: c.body_exp || [],
       body_goal: c.body_goal || [],
+      body_custom: c.body_custom || "",
       medical_history: c.medical_history || [],
       medications: c.medications || [],
       allergy: c.allergy || [],
@@ -356,6 +358,7 @@
       photo_consent: Boolean(c.photo_consent),
       consents: Array.isArray(c.consents) ? c.consents : [],
       memo: c.memo || "",
+      audio_notes: Array.isArray(c.audio_notes) ? c.audio_notes : [],
       prepaid: Number(c.prepaid || 0),
       prepaid_history: Array.isArray(c.prepaid_history) ? c.prepaid_history : [],
       points: Number(c.points || 0),
@@ -2268,7 +2271,7 @@
   const diagData = { face: null, body: null };
   const diagMarked = { face: false, body: false };
   const diagCanvas = document.getElementById("diagramCanvas");
-  const dCtx = diagCanvas.getContext("2d");
+  const dCtx = diagCanvas ? diagCanvas.getContext("2d") : null;
   let diagDrawing = false;
 
   const DIAG_IMG_MAP = {
@@ -2277,10 +2280,12 @@
   };
 
   window.switchDiagram = function (key) {
+    if (!diagCanvas || !dCtx) return;
     diagData[currentDiag] = diagCanvas.toDataURL("image/png");
     currentDiag = key;
     document.querySelectorAll(".d-tab").forEach((t) => t.classList.toggle("active", t.getAttribute("data-diag") === key));
-    document.getElementById("diagBgImg").src = DIAG_IMG_MAP[key];
+    const bgImg = document.getElementById("diagBgImg");
+    if (bgImg) bgImg.src = DIAG_IMG_MAP[key];
     dCtx.clearRect(0, 0, diagCanvas.width, diagCanvas.height);
     if (diagData[key]) {
       const img = new Image();
@@ -2313,7 +2318,7 @@
   };
 
   window.clearCurrentDiagram = function () {
-    dCtx.clearRect(0, 0, diagCanvas.width, diagCanvas.height);
+    if (dCtx && diagCanvas) dCtx.clearRect(0, 0, diagCanvas.width, diagCanvas.height);
     diagData[currentDiag] = null;
     diagMarked[currentDiag] = false;
   };
@@ -2329,6 +2334,7 @@
   }
 
   function onDiagStart(e) {
+    if (!diagCanvas || !dCtx) return;
     const p = getDiagPos(e);
     diagMarked[currentDiag] = true;
     diagDrawing = true;
@@ -2348,24 +2354,26 @@
     e.preventDefault();
   }
   function onDiagMove(e) {
-    if (!diagDrawing) return;
+    if (!diagDrawing || !diagCanvas || !dCtx) return;
     const p = getDiagPos(e);
     dCtx.lineTo(p.x, p.y);
     dCtx.stroke();
     e.preventDefault();
   }
   function onDiagEnd() {
-    if (!diagDrawing) return;
+    if (!diagDrawing || !diagCanvas || !dCtx) return;
     diagDrawing = false;
     dCtx.globalCompositeOperation = "source-over";
     diagData[currentDiag] = diagCanvas.toDataURL("image/png");
   }
-  diagCanvas.addEventListener("mousedown", onDiagStart);
-  diagCanvas.addEventListener("mousemove", onDiagMove);
-  window.addEventListener("mouseup", onDiagEnd);
-  diagCanvas.addEventListener("touchstart", onDiagStart, { passive: false });
-  diagCanvas.addEventListener("touchmove", onDiagMove, { passive: false });
-  window.addEventListener("touchend", onDiagEnd);
+  if (diagCanvas) {
+    diagCanvas.addEventListener("mousedown", onDiagStart);
+    diagCanvas.addEventListener("mousemove", onDiagMove);
+    window.addEventListener("mouseup", onDiagEnd);
+    diagCanvas.addEventListener("touchstart", onDiagStart, { passive: false });
+    diagCanvas.addEventListener("touchmove", onDiagMove, { passive: false });
+    window.addEventListener("touchend", onDiagEnd);
+  }
 
   function loadImageUrl(src) {
     return new Promise((resolve, reject) => {
@@ -2400,6 +2408,18 @@
 
   // ================= 전자 동의서 3종 탭 · 칩 · 플라즈마 문진 · 서명 =================
   let currentConsentType = "general";
+  let consentAreaMode = "face";
+
+  window.switchConsentAreaMode = function (mode) {
+    consentAreaMode = mode === "body" || mode === "both" ? mode : "face";
+    document.querySelectorAll(".area-mode-tabs .ctype-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-area") === consentAreaMode);
+    });
+    const fBox = document.getElementById("consentAreaFace");
+    const bBox = document.getElementById("consentAreaBody");
+    if (fBox) fBox.classList.toggle("hidden", consentAreaMode === "body");
+    if (bBox) bBox.classList.toggle("hidden", consentAreaMode === "face");
+  };
 
   const CHIPS = {
     visit_path: ["블로그", "SNS(인스타그램 등)", "지인소개", "간판", "기타"],
@@ -2409,10 +2429,10 @@
     body_concern: ["복부", "허벅지", "종아리", "등", "팔뚝", "셀룰라이트"],
     body_exp: ["없음", "다이어트주사", "기기관리", "지방흡입", "다이어트약복용", "마사지", "물리치료"],
     body_goal: ["치수", "라인", "탄력", "피로회복", "피부결&미백"],
-    medical_history: ["없음", "고혈압", "심장질환", "당뇨", "임파선염", "갑상선", "자궁질환"],
+    medical_history: ["없음", "임신/수유", "고혈압/저혈압", "심장질환", "당뇨", "임파선염", "갑상선", "자궁질환"],
     medications: ["없음", "호르몬제", "항생제", "혈액응고억제제"],
     allergy: ["없음", "화장품", "음식/약물"],
-    lifestyle: ["술(음주)", "담배(흡연)", "해당 없음"],
+    lifestyle: ["술(음주)", "담배(흡연)", "운동", "해당 없음"],
     photo_consent: ["예", "아니오"],
     trial_skin_type: ["정상", "민감성", "아토피/습진", "색소질환", "지성", "건성", "여드름"],
     trial_skin_concern: ["이마", "눈가", "볼", "턱선", "모공", "팔자주름", "여드름", "피부톤", "건조/민감/붉은기"],
@@ -2574,10 +2594,11 @@
 
   window.resetConsentForm = function (askConfirm) {
     if (askConfirm && !confirm("작성 중인 동의서 내용을 모두 지우고 새로 시작할까요?")) return;
-    ["cName", "cPhone", "cBirth", "cJob", "cAddr"].forEach((id) => {
+    ["cName", "cPhone", "cBirth", "cJob", "cAddr", "cFaceCustom", "cBodyCustom"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.value = "";
     });
+    if (typeof window.switchConsentAreaMode === "function") window.switchConsentAreaMode("face");
     document.querySelectorAll("#consentForm .chips input").forEach((inp) => {
       inp.checked = false;
       if (inp.parentElement) inp.parentElement.classList.remove("checked", "on");
@@ -2597,7 +2618,7 @@
     document.querySelectorAll(".d-tab").forEach((t) => t.classList.toggle("active", t.getAttribute("data-diag") === "face"));
     const bgImg = document.getElementById("diagBgImg");
     if (bgImg) bgImg.src = DIAG_IMG_MAP.face;
-    dCtx.clearRect(0, 0, diagCanvas.width, diagCanvas.height);
+    if (dCtx && diagCanvas) dCtx.clearRect(0, 0, diagCanvas.width, diagCanvas.height);
     setDiagramMode("pen");
     clearSig();
     const agree = document.getElementById("agreeTerms");
@@ -2901,7 +2922,7 @@
         alert("클라우드 고객 목록 연결에 실패해 저장을 중단했습니다.\n네트워크(와이파이)를 확인한 뒤 다시 눌러주세요.");
         return;
       }
-      diagData[currentDiag] = diagCanvas.toDataURL("image/png");
+      if (diagCanvas) diagData[currentDiag] = diagCanvas.toDataURL("image/png");
       const name = document.getElementById("cName").value.trim();
       const phone = document.getElementById("cPhone").value.trim();
       const normPhone = phone.replace(/\D/g, "");
@@ -2946,12 +2967,19 @@
       let warnings = [];
 
       if (currentConsentType === "general") {
-        cust.skin_type = getChecked("skin_type");
-        cust.skin_concern = getChecked("skin_concern");
-        cust.face_note = getChecked("face_note");
-        cust.body_concern = getChecked("body_concern");
-        cust.body_exp = getChecked("body_exp");
-        cust.body_goal = getChecked("body_goal");
+        if (consentAreaMode !== "body") {
+          cust.skin_type = getChecked("skin_type");
+          cust.skin_concern = getChecked("skin_concern");
+          const fc = document.getElementById("cFaceCustom");
+          if (fc && fc.value.trim()) cust.face_custom = fc.value.trim();
+        }
+        if (consentAreaMode !== "face") {
+          cust.body_concern = getChecked("body_concern");
+          cust.body_exp = getChecked("body_exp");
+          cust.body_goal = getChecked("body_goal");
+          const bc = document.getElementById("cBodyCustom");
+          if (bc && bc.value.trim()) cust.body_custom = bc.value.trim();
+        }
         cust.medical_history = getChecked("medical_history");
         cust.medications = getChecked("medications");
         cust.allergy = getChecked("allergy");
@@ -3334,14 +3362,20 @@
         const isRef = Boolean(v.isRefund) || amtNum < 0;
         const amtColor = isRef ? "#b52b4f" : "var(--taupe-dark)";
         const refBadge = isRef ? `<span class="badge badge-refund" style="margin-right:4px;">환불</span>` : "";
+        const dayPhotos = (c.photos || []).filter((p) => p.date === v.date);
+        const dayPhotoHtml = dayPhotos.length
+          ? `<div class="visit-photo-strip">${dayPhotos.map((p) => `<img src="${p.url}" class="visit-photo-thumb" title="눌러서 크게 보기 · 터치 필기" onclick="openPhotoViewer(${c.id}, 'photo', ${p.id})" alt="관리 사진" />`).join("")}</div>`
+          : "";
         return `
       <div class="visit-row" style="flex-wrap:wrap;">
         <div style="flex:1; min-width:200px;">
           <span style="font-size:11px; color:var(--muted);">${escapeHtml(v.date)} · ${escapeHtml(v.staff || "")}</span><br />
           ${refBadge}<b>${escapeHtml(v.name)}</b> — <span style="color:${amtColor}; font-weight:700;">${amtNum.toLocaleString()}원</span> (${payDetail})
           ${v.memo ? `<div style="font-size:12px; color:var(--muted); margin-top:4px; white-space:pre-wrap;">📝 ${escapeHtml(v.memo)}</div>` : ""}
+          ${dayPhotoHtml}
         </div>
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:flex-start;">
+          <label class="btn btn-sm btn-outline" style="cursor:pointer; margin:0;">📷 사진 추가<input type="file" accept="image/*" multiple style="display:none;" onchange="handleCustPhotoUpload(${c.id}, 'PHOTO', event, '${escapeHtml(v.date)}')" /></label>
           ${amtNum > 0 && !isRef ? `<button type="button" class="btn btn-sm btn-danger" onclick="openRefundVisitModal(${c.id}, ${v.id})">↩ 환불</button>` : ""}
           <button type="button" class="btn btn-sm btn-outline" onclick="openEditVisitModal(${c.id}, ${v.id})">✏️ 수정</button>
           <button type="button" class="btn btn-sm btn-danger" onclick="deleteVisit(${c.id}, ${v.id})">🗑</button>
@@ -3385,7 +3419,7 @@
           </h3>
           <div style="font-size:12px; color:var(--muted); margin-top:4px;">
             담당: ${escapeHtml(c.staff || "-")} · 생일: ${escapeHtml(c.birth || "-")} · 태그: ${(c.tags || []).join(", ") || "-"}${c.consent_date ? ` · 동의서: ${escapeHtml(c.consent_date)}` : ""}<br />
-            피부고민: ${(c.skin_concern || []).join(", ") || "-"} · 바디고민: ${(c.body_concern || []).join(", ") || "-"}${(c.lifestyle && c.lifestyle.length) ? ` · 술·담배: ${escapeHtml(c.lifestyle.join(", "))}` : ""}
+            피부고민: ${(c.skin_concern || []).join(", ") || "-"}${c.face_custom ? ` (${escapeHtml(c.face_custom)})` : ""} · 바디고민: ${(c.body_concern || []).join(", ") || "-"}${c.body_custom ? ` (${escapeHtml(c.body_custom)})` : ""}${(c.lifestyle && c.lifestyle.length) ? ` · 생활습관: ${escapeHtml(c.lifestyle.join(", "))}` : ""}
             ${(c.medical_history && c.medical_history.length) || (c.medications && c.medications.length) || (c.allergy && c.allergy.length) ? `<br /><span style="color:#a83232; font-weight:700;">⚠️ 주의(병력/복용약/알러지): ${escapeHtml([...(c.medical_history || []), ...(c.medications || []), ...(c.allergy || [])].join(", "))}</span>` : ""}
             ${(c.consents && c.consents.some((cs) => cs.warnings && cs.warnings.length)) ? `<br /><span style="color:#a83232; font-weight:700;">⚠️ 플라즈마 주의 체크: ${escapeHtml(c.consents.flatMap((cs) => cs.warnings || []).join(", "))}</span>` : ""}
             ${(c.consents && c.consents.length) ? `<br />작성 동의서: ${escapeHtml(c.consents.map((cs) => `${cs.typeLabel}(${cs.date})`).join(" · "))}` : ""}
@@ -3395,10 +3429,6 @@
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           ${consentStatusHtml}
           <span class="badge ${c.photo_consent ? "b-ok" : "b-no"}">사진동의: ${c.photo_consent ? "예" : "아니오"}</span>
-          ${c.phone && c.phone !== "연락처 미등록" ? `<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="tel:${escapeHtml(String(c.phone).replace(/[^0-9+]/g, ""))}">📞 전화</a>` : ""}
-          ${buildSmsHref(c.phone, `안녕하세요 ${c.name}님, 아미뷰티센터입니다 :)`) ? `<a class="btn btn-sm btn-outline" style="text-decoration:none;" href="${buildSmsHref(c.phone, `안녕하세요 ${c.name}님, 아미뷰티센터입니다 :)`)}">💬 문자</a>` : ""}
-          ${c.phone && c.phone !== "연락처 미등록" ? `<button type="button" class="btn btn-sm btn-kakao" onclick="openAftercareAlimtalkModal(${c.id})">💛 시술후 알림톡</button>` : ""}
-          <button type="button" class="btn btn-sm" onclick="openBookingModalForCust(${c.id})">📅 다음 예약</button>
           <button type="button" class="btn btn-sm btn-outline" onclick="openEditCustModal(${c.id})">✏️ 정보 수정</button>
           <button type="button" class="btn btn-sm btn-danger" onclick="deleteCustomer(${c.id})">🗑 고객 삭제</button>
         </div>
@@ -3437,6 +3467,36 @@
           </div>
         </div>
         <textarea id="memoField" class="big-memo" rows="4" oninput="scheduleMemoAutoSave(${c.id})" placeholder="특이사항·줄수·반응·주의점을 넓게 기록하세요 (적으시면 1초 뒤 자동 저장)">${escapeHtml(c.memo || "")}</textarea>
+      </div>
+
+      <!-- 상담 녹음 & AI 자동 요약 -->
+      <div class="audio-note-box">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <b style="font-size:13px; color:var(--taupe-dark);">🎙 상담 녹음 · 자동 요약 (${(c.audio_notes || []).length}건)</b>
+          <div class="audio-rec-bar">
+            <button type="button" id="audioRecBtn" class="btn btn-sm" onclick="toggleConsultRecording(${c.id})">🎙 상담 녹음 시작</button>
+            <span id="audioRecTimer" style="font-size:12px; font-weight:700; color:#c53030;"></span>
+            <label class="btn btn-sm btn-outline" style="cursor:pointer; margin:0;">
+              📂 녹음 파일 올려서 요약
+              <input type="file" accept="audio/*,.m4a,.mp3,.wav,.webm" style="display:none;" onchange="handleConsultAudioFile(${c.id}, event)" />
+            </label>
+          </div>
+        </div>
+        <div id="audioRecStatus" style="font-size:12px; color:var(--muted);"></div>
+        ${(c.audio_notes || []).map((an) => `
+          <div class="audio-note-item">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span style="font-size:11px; color:var(--muted);">🗓 ${escapeHtml(an.date || "")} · ${an.duration ? `${an.duration}초` : "녹음"}</span>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-outline" onclick="appendAudioSummaryToMemo(${c.id}, ${an.id})">📋 메모에 붙여넣기</button>
+                <button type="button" class="btn btn-sm btn-danger" onclick="deleteAudioNote(${c.id}, ${an.id})">🗑</button>
+              </div>
+            </div>
+            <div class="audio-summary-pre">${escapeHtml(an.summary || "")}</div>
+            ${an.audioUrl ? `<audio controls preload="none" src="${escapeHtml(an.audioUrl)}" style="width:100%; height:34px;"></audio>` : ""}
+            ${an.transcript ? `<details style="margin-top:6px; font-size:12px; color:var(--muted);"><summary style="cursor:pointer;">전체 녹취록 보기</summary><div style="margin-top:4px; white-space:pre-wrap; line-height:1.5;">${escapeHtml(an.transcript)}</div></details>` : ""}
+          </div>
+        `).join("")}
       </div>
 
       <!-- 선불액 관리 -->
@@ -4890,13 +4950,13 @@
     });
   }
 
-  window.handleCustPhotoUpload = async function (cid, tag, event) {
+  window.handleCustPhotoUpload = async function (cid, tag, event, forcedDate) {
     const files = Array.from(event.target.files || []);
     if (!files.length) return;
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
     const angle = (document.getElementById("photoAngleSel") && document.getElementById("photoAngleSel").value) || "";
-    const targetDate = selectedVisitDate !== "ALL" ? selectedVisitDate : todayISO(0);
+    const targetDate = forcedDate || (selectedVisitDate !== "ALL" ? selectedVisitDate : todayISO(0));
     try {
       setCloudBadge(`☁️ 사진 ${files.length}장 업로드 중...`);
       c.photos = c.photos || [];
@@ -4971,7 +5031,8 @@
     if (!item) return;
     let editBtn = "";
     if (item.kind === "photo") {
-      editBtn = `<button type="button" class="btn btn-sm btn-outline" onclick="openEditPhotoModal(${item.cid}, ${item.id})">✏️ 수정</button>
+      editBtn = `<button type="button" class="btn btn-sm" style="background:#2f855a; color:#fff; border-color:#2f855a;" onclick="openPhotoAnnotateModal(${item.cid}, ${item.id})">✏️ 사진 위에 표시</button>
+         <button type="button" class="btn btn-sm btn-outline" onclick="openEditPhotoModal(${item.cid}, ${item.id})">✏️ 정보 수정</button>
          <button type="button" class="btn btn-sm btn-danger" onclick="deleteCustPhoto(${item.cid}, ${item.id})">🗑 삭제</button>`;
     } else if (item.kind === "ba") {
       editBtn = `<button type="button" class="btn btn-sm btn-kakao" onclick="shareBACard(${item.cid}, ${item.id})">💬 카톡 보내기</button>
@@ -5015,6 +5076,199 @@
 
   window.closePhotoViewer = function () {
     document.getElementById("photoViewerModal").classList.remove("open");
+  };
+
+  let annotStrokes = [];
+  let annotCurrStroke = null;
+  let annotColor = "#d23044";
+  let annotWidth = 4;
+  let annotMode = "pen";
+  let annotOrigBlobUrl = "";
+
+  function redrawAnnotCanvas() {
+    const cvs = document.getElementById("photoAnnotCanvas");
+    if (!cvs) return;
+    const ctx = cvs.getContext("2d");
+    ctx.clearRect(0, 0, cvs.width, cvs.height);
+    const drawOne = (st) => {
+      if (!st || !st.pts.length) return;
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      if (st.mode === "eraser") {
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.strokeStyle = "rgba(0,0,0,1)";
+        ctx.lineWidth = st.width * 3.5;
+      } else {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = st.color;
+        ctx.lineWidth = st.width;
+      }
+      ctx.beginPath();
+      ctx.moveTo(st.pts[0].x, st.pts[0].y);
+      for (let i = 1; i < st.pts.length; i++) ctx.lineTo(st.pts[i].x, st.pts[i].y);
+      if (st.pts.length === 1) ctx.lineTo(st.pts[0].x + 0.1, st.pts[0].y + 0.1);
+      ctx.stroke();
+      ctx.restore();
+    };
+    annotStrokes.forEach(drawOne);
+    if (annotCurrStroke) drawOne(annotCurrStroke);
+  }
+
+  window.setAnnotColor = function (color, btn) {
+    annotColor = color;
+    annotMode = "pen";
+    document.querySelectorAll(".annot-color-btn").forEach((b) => b.classList.toggle("diag-tool-active", b === btn));
+  };
+
+  window.setAnnotWidth = function (w, btn) {
+    annotWidth = w;
+    annotMode = "pen";
+    document.querySelectorAll(".annot-width-btn").forEach((b) => b.classList.toggle("diag-tool-active", b === btn));
+  };
+
+  window.setAnnotMode = function (m) {
+    annotMode = m || "pen";
+    const er = document.getElementById("annotEraserBtn");
+    if (er) er.classList.toggle("diag-tool-active", annotMode === "eraser");
+  };
+
+  window.undoAnnotStroke = function () {
+    annotStrokes.pop();
+    redrawAnnotCanvas();
+  };
+
+  window.clearAnnotCanvas = function () {
+    annotStrokes = [];
+    annotCurrStroke = null;
+    redrawAnnotCanvas();
+  };
+
+  window.openPhotoAnnotateModal = async function (cid, pid) {
+    const c = state.customers.find((x) => x.id === cid);
+    const p = c && (c.photos || []).find((x) => x.id === pid);
+    if (!p) return;
+    closePhotoViewer();
+    annotStrokes = [];
+    annotCurrStroke = null;
+    annotColor = "#d23044";
+    annotWidth = 4;
+    annotMode = "pen";
+    if (annotOrigBlobUrl) {
+      try { URL.revokeObjectURL(annotOrigBlobUrl); } catch (e) { /* 무시 */ }
+      annotOrigBlobUrl = "";
+    }
+    document.getElementById("editModalBody").innerHTML = `
+      <h3 style="margin-bottom:8px;">✏️ 고객 사진 위에 시술부위 표시</h3>
+      <p style="font-size:12px; color:var(--muted); margin-bottom:10px;">손가락·터치펜·마우스로 얼굴/바디 사진 위에 바로 표시하고 저장하세요.</p>
+      <div style="text-align:center;">
+        <div class="annotate-canvas-wrap">
+          <img id="photoAnnotBg" src="" alt="원본 사진 불러오는 중..." />
+          <canvas id="photoAnnotCanvas"></canvas>
+        </div>
+      </div>
+      <div class="annotate-tools">
+        <button type="button" class="btn btn-sm btn-outline annot-color-btn diag-tool-active" onclick="setAnnotColor('#d23044', this)">🔴 빨강</button>
+        <button type="button" class="btn btn-sm btn-outline annot-color-btn" onclick="setAnnotColor('#111111', this)">⚫ 검정</button>
+        <button type="button" class="btn btn-sm btn-outline annot-color-btn" onclick="setAnnotColor('#1f5fbf', this)">🔵 파랑</button>
+        <button type="button" class="btn btn-sm btn-outline annot-color-btn" onclick="setAnnotColor('#f59e0b', this)">🟡 노랑</button>
+        <button type="button" class="btn btn-sm btn-outline annot-width-btn diag-tool-active" onclick="setAnnotWidth(4, this)">얇게</button>
+        <button type="button" class="btn btn-sm btn-outline annot-width-btn" onclick="setAnnotWidth(9, this)">굵게</button>
+        <button type="button" class="btn btn-sm btn-outline" id="annotEraserBtn" onclick="setAnnotMode('eraser')">🧽 지우개</button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="undoAnnotStroke()">↩ 되돌리기</button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="clearAnnotCanvas()">전체 지우기</button>
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; margin-top:10px;">
+        <button type="button" class="btn btn-outline" onclick="closeEditModal()">취소</button>
+        <button type="button" class="btn btn-outline" id="annotSaveOverwriteBtn" onclick="savePhotoAnnotation(${cid}, ${pid}, true)">원본에 덮어쓰기</button>
+        <button type="button" class="btn" id="annotSaveCopyBtn" onclick="savePhotoAnnotation(${cid}, ${pid}, false)">💾 표시본 추가 저장</button>
+      </div>
+    `;
+    document.getElementById("editModal").classList.add("open");
+
+    try {
+      const resp = await fetch(p.url, { mode: "cors" });
+      if (!resp.ok) throw new Error("사진 로드 실패");
+      const blob = await resp.blob();
+      annotOrigBlobUrl = URL.createObjectURL(blob);
+      const bgImg = document.getElementById("photoAnnotBg");
+      const cvs = document.getElementById("photoAnnotCanvas");
+      if (!bgImg || !cvs) return;
+      bgImg.onload = () => {
+        cvs.width = bgImg.naturalWidth || 1000;
+        cvs.height = bgImg.naturalHeight || 1000;
+        const getPos = (ev) => {
+          const r = cvs.getBoundingClientRect();
+          return {
+            x: ((ev.clientX - r.left) / r.width) * cvs.width,
+            y: ((ev.clientY - r.top) / r.height) * cvs.height
+          };
+        };
+        cvs.onpointerdown = (ev) => {
+          ev.preventDefault();
+          cvs.setPointerCapture(ev.pointerId);
+          const scaleW = Math.max(1, cvs.width / 800);
+          annotCurrStroke = { mode: annotMode, color: annotColor, width: annotWidth * scaleW, pts: [getPos(ev)] };
+          redrawAnnotCanvas();
+        };
+        cvs.onpointermove = (ev) => {
+          if (!annotCurrStroke) return;
+          ev.preventDefault();
+          annotCurrStroke.pts.push(getPos(ev));
+          redrawAnnotCanvas();
+        };
+        const endPtr = () => {
+          if (!annotCurrStroke) return;
+          annotStrokes.push(annotCurrStroke);
+          annotCurrStroke = null;
+          redrawAnnotCanvas();
+        };
+        cvs.onpointerup = endPtr;
+        cvs.onpointercancel = endPtr;
+      };
+      bgImg.src = annotOrigBlobUrl;
+    } catch (err) {
+      alert("사진을 불러오는 데 실패했습니다: " + (err.message || err));
+      closeEditModal();
+    }
+  };
+
+  window.savePhotoAnnotation = async function (cid, pid, overwrite) {
+    const c = state.customers.find((x) => x.id === cid);
+    const p = c && (c.photos || []).find((x) => x.id === pid);
+    const bgImg = document.getElementById("photoAnnotBg");
+    const cvs = document.getElementById("photoAnnotCanvas");
+    if (!c || !p || !bgImg || !cvs) return;
+    const copyBtn = document.getElementById("annotSaveCopyBtn");
+    const overBtn = document.getElementById("annotSaveOverwriteBtn");
+    if (copyBtn) copyBtn.disabled = true;
+    if (overBtn) overBtn.disabled = true;
+    try {
+      const out = document.createElement("canvas");
+      out.width = cvs.width;
+      out.height = cvs.height;
+      const oCtx = out.getContext("2d");
+      oCtx.drawImage(bgImg, 0, 0, out.width, out.height);
+      oCtx.drawImage(cvs, 0, 0, out.width, out.height);
+      const dataUrl = out.toDataURL("image/jpeg", 0.92);
+      const cloudUrl = await uploadMediaToCloud(dataUrl, "jpg");
+      if (overwrite) {
+        p.url = cloudUrl;
+      } else {
+        c.photos = c.photos || [];
+        const np = { id: Date.now(), tag: p.tag || "PHOTO", angle: p.angle || "", date: p.date || todayISO(0), url: cloudUrl };
+        c.photos.unshift(np);
+        selectedPhotoIds.add(np.id);
+      }
+      saveState();
+      closeEditModal();
+      renderCustomerDetail();
+    } catch (err) {
+      alert("표시 사진 저장 중 오류: " + (err.message || err));
+    } finally {
+      if (copyBtn) copyBtn.disabled = false;
+      if (overBtn) overBtn.disabled = false;
+    }
   };
 
   window.openEditPhotoModal = function (cid, pid) {
@@ -6161,6 +6415,57 @@
     }
   };
 
+  async function buildAftercareTextCardFile(custName, msg) {
+    const W = 900;
+    const padX = 56;
+    const maxW = W - padX * 2;
+    const tmp = document.createElement("canvas").getContext("2d");
+    tmp.font = "600 28px 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif";
+    const rawLines = String(msg || "").split("\n");
+    const wrapped = [];
+    for (const line of rawLines) {
+      if (!line.trim()) {
+        wrapped.push("");
+        continue;
+      }
+      let cur = "";
+      for (const ch of line) {
+        if (tmp.measureText(cur + ch).width > maxW) {
+          wrapped.push(cur);
+          cur = ch;
+        } else {
+          cur += ch;
+        }
+      }
+      if (cur) wrapped.push(cur);
+    }
+    const lineH = 42;
+    const H = Math.max(540, 175 + wrapped.length * lineH + 70);
+    const cvs = document.createElement("canvas");
+    cvs.width = W;
+    cvs.height = H;
+    const ctx = cvs.getContext("2d");
+    ctx.fillStyle = "#fbf8f5";
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "#d8cabd";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(18, 18, W - 36, H - 36);
+    ctx.fillStyle = "#5c4a3e";
+    ctx.fillRect(18, 18, W - 36, 96);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 32px 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif";
+    ctx.fillText("AMI BEAUTY CENTER · 시술 후 관리 안내", padX, 78);
+    ctx.fillStyle = "#2c2623";
+    ctx.font = "600 28px 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif";
+    let y = 166;
+    for (const l of wrapped) {
+      if (l) ctx.fillText(l, padX, y);
+      y += lineH;
+    }
+    const blob = await new Promise((resolve) => cvs.toBlob(resolve, "image/jpeg", 0.92));
+    return new File([blob], `amibeauty_${custName || "care"}_00_안내문구.jpg`, { type: "image/jpeg" });
+  }
+
   window.shareAftercareToMyKakao = async function (cid) {
     const c = state.customers.find((x) => x.id === cid);
     if (!c) return;
@@ -6213,13 +6518,15 @@
     }
     let waitingSecondTap = false;
     try {
-      const files = await Promise.all(allUrls.map(async (u, idx) => {
+      const photoFiles = await Promise.all(allUrls.map(async (u, idx) => {
         const resp = await fetch(u, { mode: "cors" });
         if (!resp.ok) throw new Error("사진을 불러오지 못했습니다.");
         const rawBlob = await resp.blob();
         const jpgBlob = rawBlob.type && rawBlob.type.startsWith("image/") ? rawBlob : new Blob([rawBlob], { type: "image/jpeg" });
         return new File([jpgBlob], `amibeauty_${c.name || "care"}_${idx + 1}.jpg`, { type: "image/jpeg" });
       }));
+      const textCardFile = await buildAftercareTextCardFile(c.name, msg);
+      const files = [textCardFile, ...photoFiles];
       if (isMobile && navigator.canShare && navigator.canShare({ files })) {
         try {
           // 카톡 사진 누락 방지: files만 단독 공유 (안내 문구는 클립보드에 복사 완료)
@@ -6441,6 +6748,132 @@
     }
     return;
   }
+
+  // ================= 상담 녹음 & AI 자동 요약 (v3.11.0) =================
+  let activeMediaRecorder = null;
+  let activeAudioChunks = [];
+  let activeAudioStream = null;
+  let activeRecCustId = null;
+  let activeRecTimer = null;
+  let activeRecSec = 0;
+
+  async function uploadAndSummarizeAudioBlob(cid, blob, ext) {
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    const st = document.getElementById("audioRecStatus");
+    if (st) st.textContent = "☁️ 녹음 파일 업로드 및 AI 요약 중... (5~15초 소요)";
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(fr.result);
+        fr.onerror = reject;
+        fr.readAsDataURL(blob);
+      });
+      const res = await fetch(`${ICLOUD_API_BASE}/crm/audio-summary`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: API_PIN, dataUrl, ext: ext || "webm", custName: c.name || "" })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+      c.audio_notes = c.audio_notes || [];
+      c.audio_notes.unshift({
+        id: Date.now(),
+        date: `${todayISO(0)} ${new Date().toTimeString().slice(0, 5)}`,
+        duration: data.duration || activeRecSec || 0,
+        audioUrl: `${ICLOUD_API_BASE}${data.audioUrl}`,
+        summary: data.summary || "",
+        transcript: data.transcript || ""
+      });
+      saveState();
+      renderCustomerDetail();
+    } catch (err) {
+      if (st) st.textContent = "⚠️ 요약 실패: " + (err.message || err);
+      alert("상담 녹음 요약 중 오류가 발생했습니다: " + (err.message || err));
+    }
+  }
+
+  window.toggleConsultRecording = async function (cid) {
+    const btn = document.getElementById("audioRecBtn");
+    const timerEl = document.getElementById("audioRecTimer");
+    if (activeMediaRecorder && activeMediaRecorder.state === "recording") {
+      activeMediaRecorder.stop();
+      clearInterval(activeRecTimer);
+      if (btn) {
+        btn.classList.remove("btn-rec-active");
+        btn.textContent = "🎙 상담 녹음 시작";
+      }
+      if (timerEl) timerEl.textContent = "";
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+      alert("이 브라우저에서는 직접 녹음이 지원되지 않습니다. 오른쪽 [📂 녹음 파일 올려서 요약]을 이용해 주세요.");
+      return;
+    }
+    try {
+      activeAudioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+      const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+      activeAudioChunks = [];
+      activeRecCustId = cid;
+      activeRecSec = 0;
+      activeMediaRecorder = mimeType ? new MediaRecorder(activeAudioStream, { mimeType }) : new MediaRecorder(activeAudioStream);
+      activeMediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) activeAudioChunks.push(e.data);
+      };
+      activeMediaRecorder.onstop = async () => {
+        const usedMime = (activeMediaRecorder && activeMediaRecorder.mimeType) || mimeType || "audio/webm";
+        const ext = usedMime.includes("mp4") ? "m4a" : (usedMime.includes("ogg") ? "ogg" : "webm");
+        const blob = new Blob(activeAudioChunks, { type: usedMime });
+        if (activeAudioStream) {
+          activeAudioStream.getTracks().forEach((t) => t.stop());
+          activeAudioStream = null;
+        }
+        await uploadAndSummarizeAudioBlob(activeRecCustId, blob, ext);
+      };
+      activeMediaRecorder.start(1000);
+      if (btn) {
+        btn.classList.add("btn-rec-active");
+        btn.textContent = "⏹ 녹음 끝내고 요약하기";
+      }
+      if (timerEl) timerEl.textContent = "🔴 00:00";
+      activeRecTimer = setInterval(() => {
+        activeRecSec++;
+        const mm = String(Math.floor(activeRecSec / 60)).padStart(2, "0");
+        const ss = String(activeRecSec % 60).padStart(2, "0");
+        if (timerEl) timerEl.textContent = `🔴 ${mm}:${ss}`;
+      }, 1000);
+    } catch (err) {
+      alert("마이크 권한을 허용해 주세요.\n(" + (err.message || err) + ")");
+    }
+  };
+
+  window.handleConsultAudioFile = async function (cid, event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const ext = (file.name.split(".").pop() || "m4a").toLowerCase();
+    await uploadAndSummarizeAudioBlob(cid, file, ext);
+    event.target.value = "";
+  };
+
+  window.appendAudioSummaryToMemo = function (cid, noteId) {
+    const c = state.customers.find((x) => x.id === cid);
+    const an = c && (c.audio_notes || []).find((x) => x.id === noteId);
+    if (!c || !an) return;
+    const block = `[상담 요약 ${an.date || ""}]\n${an.summary || ""}`;
+    c.memo = c.memo ? `${c.memo.trim()}\n\n${block}` : block;
+    saveState();
+    renderCustomerDetail();
+  };
+
+  window.deleteAudioNote = function (cid, noteId) {
+    if (!confirm("이 상담 녹음과 요약 기록을 삭제할까요?")) return;
+    const c = state.customers.find((x) => x.id === cid);
+    if (!c) return;
+    c.audio_notes = (c.audio_notes || []).filter((x) => x.id !== noteId);
+    saveState();
+    renderCustomerDetail();
+  };
 
   // 30일 자동 로그인 복원
   try {

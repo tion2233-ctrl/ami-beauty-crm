@@ -995,4 +995,21 @@ input[type="text"], input[type="tel"], input[type="number"], input[type="date"],
   border-color: #d4a017;
 }
 
+/* ================= 방문별 사진 스트립 · 사진 위 터치 필기 · 상담 녹음 요약 (v3.11.0) ================= */
+.visit-photo-strip { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; width: 100%; }
+.visit-photo-thumb { width: 58px; height: 58px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: pointer; transition: transform 0.12s; }
+.visit-photo-thumb:hover { transform: scale(1.06); border-color: var(--taupe); }
+
+.annotate-canvas-wrap { position: relative; display: inline-block; max-width: 100%; background: #1e1c1a; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); touch-action: none; }
+.annotate-canvas-wrap img { display: block; max-width: 100%; max-height: 62vh; user-select: none; -webkit-user-drag: none; }
+.annotate-canvas-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.annotate-tools { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin: 10px 0; }
+
+.audio-note-box { background: #faf8f5; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; }
+.audio-rec-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn-rec-active { background: #c53030 !important; border-color: #c53030 !important; color: #fff !important; animation: recPulse 1.2s infinite; }
+@keyframes recPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.72; } }
+.audio-note-item { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 13px; }
+.audio-summary-pre { white-space: pre-wrap; line-height: 1.65; color: var(--text); margin: 6px 0 8px; font-size: 13px; }
+
 
