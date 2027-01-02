@@ -1,6 +1,6 @@
-// 아미뷰티 프로급 클라우드 CRM v3.11.2 핵심 로직
+// 아미뷰티 프로급 클라우드 CRM v3.11.3 핵심 로직
 (function () {
-  const APP_VERSION = "3.11.2";
+  const APP_VERSION = "3.11.3";
   const STORE_KEY = "ami_cloud_crm_v2";
   const LEGACY_STORE_KEY = "ami_cloud_crm_v1";
   const AUTH_KEY = "ami_crm_auth_v2";
@@ -5097,6 +5097,46 @@
   let annotWidth = 4;
   let annotMode = "pen";
   let annotOrigBlobUrl = "";
+  let annotScale = 1;
+  let annotTx = 0;
+  let annotTy = 0;
+  const annotPointers = new Map();
+  let annotPinchStart = null;
+
+  function applyAnnotTransform() {
+    const stage = document.getElementById("photoAnnotStage");
+    if (stage) {
+      stage.style.transform = `translate(${annotTx}px, ${annotTy}px) scale(${annotScale})`;
+    }
+    const badge = document.getElementById("annotZoomBadge");
+    if (badge) badge.textContent = `${Math.round(annotScale * 100)}%`;
+  }
+
+  window.zoomAnnotBy = function (delta) {
+    const next = Math.min(5, Math.max(1, Number((annotScale + delta).toFixed(2))));
+    if (next === 1) {
+      annotTx = 0;
+      annotTy = 0;
+    } else if (next !== annotScale) {
+      const vp = document.getElementById("photoAnnotViewport");
+      if (vp) {
+        const cx = vp.clientWidth / 2;
+        const cy = vp.clientHeight / 2;
+        const ratio = next / annotScale;
+        annotTx = cx - (cx - annotTx) * ratio;
+        annotTy = cy - (cy - annotTy) * ratio;
+      }
+    }
+    annotScale = next;
+    applyAnnotTransform();
+  };
+
+  window.resetAnnotZoom = function () {
+    annotScale = 1;
+    annotTx = 0;
+    annotTy = 0;
+    applyAnnotTransform();
+  };
 
   function redrawAnnotCanvas() {
     const cvs = document.getElementById("photoAnnotCanvas");
@@ -5175,6 +5215,11 @@
     annotColor = "#d23044";
     annotWidth = 4;
     annotMode = "pen";
+    annotScale = 1;
+    annotTx = 0;
+    annotTy = 0;
+    annotPointers.clear();
+    annotPinchStart = null;
     if (annotOrigBlobUrl) {
       try { URL.revokeObjectURL(annotOrigBlobUrl); } catch (e) { /* 무시 */ }
       annotOrigBlobUrl = "";
@@ -5190,11 +5235,13 @@
         <h3 style="margin:0;">✏️ 고객 사진 위에 시술부위 표시</h3>
         <button type="button" class="btn btn-sm btn-outline" id="annotFsBtn" onclick="toggleAnnotFullscreen()">⛶ 전체화면 확대</button>
       </div>
-      <p style="font-size:12px; color:var(--muted); margin-bottom:10px;">손가락·터치펜·마우스로 얼굴/바디 사진 위에 바로 표시하고 저장하세요.</p>
+      <p style="font-size:12px; color:var(--muted); margin-bottom:10px;">한 손가락·터치펜으로 표시하고, <b>두 손가락으로 확대·이동</b>할 수 있습니다.</p>
       <div style="text-align:center;">
-        <div class="annotate-canvas-wrap">
-          <img id="photoAnnotBg" src="" alt="원본 사진 불러오는 중..." />
-          <canvas id="photoAnnotCanvas"></canvas>
+        <div class="annotate-viewport" id="photoAnnotViewport">
+          <div class="annotate-stage" id="photoAnnotStage">
+            <img id="photoAnnotBg" src="" alt="원본 사진 불러오는 중..." />
+            <canvas id="photoAnnotCanvas"></canvas>
+          </div>
         </div>
       </div>
       <div class="annotate-tools">
@@ -5207,6 +5254,10 @@
         <button type="button" class="btn btn-sm btn-outline" id="annotEraserBtn" onclick="setAnnotMode('eraser')">🧽 지우개</button>
         <button type="button" class="btn btn-sm btn-outline" onclick="undoAnnotStroke()">↩ 되돌리기</button>
         <button type="button" class="btn btn-sm btn-outline" onclick="clearAnnotCanvas()">전체 지우기</button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="zoomAnnotBy(-0.5)">🔍 -</button>
+        <span id="annotZoomBadge" style="font-size:12px; font-weight:700; align-self:center; min-width:42px; text-align:center;">100%</span>
+        <button type="button" class="btn btn-sm btn-outline" onclick="zoomAnnotBy(0.5)">🔍 +</button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="resetAnnotZoom()">100%</button>
       </div>
       <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; margin-top:10px;">
         <button type="button" class="btn btn-outline" onclick="closeEditModal()">취소</button>
@@ -5223,10 +5274,12 @@
       annotOrigBlobUrl = URL.createObjectURL(blob);
       const bgImg = document.getElementById("photoAnnotBg");
       const cvs = document.getElementById("photoAnnotCanvas");
+      const vp = document.getElementById("photoAnnotViewport");
       if (!bgImg || !cvs) return;
       bgImg.onload = () => {
         cvs.width = bgImg.naturalWidth || 1000;
         cvs.height = bgImg.naturalHeight || 1000;
+        applyAnnotTransform();
         const getPos = (ev) => {
           const r = cvs.getBoundingClientRect();
           return {
@@ -5234,20 +5287,82 @@
             y: ((ev.clientY - r.top) / r.height) * cvs.height
           };
         };
+        const getPinchInfo = () => {
+          const pts = Array.from(annotPointers.values());
+          const dx = pts[1].x - pts[0].x;
+          const dy = pts[1].y - pts[0].y;
+          return {
+            dist: Math.hypot(dx, dy) || 1,
+            midX: (pts[0].x + pts[1].x) / 2,
+            midY: (pts[0].y + pts[1].y) / 2
+          };
+        };
         cvs.onpointerdown = (ev) => {
           ev.preventDefault();
-          cvs.setPointerCapture(ev.pointerId);
+          try { cvs.setPointerCapture(ev.pointerId); } catch (e) { /* 무시 */ }
+          annotPointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+          if (annotPointers.size >= 2) {
+            if (annotCurrStroke && annotCurrStroke.pts.length <= 5) {
+              annotCurrStroke = null;
+              redrawAnnotCanvas();
+            } else if (annotCurrStroke) {
+              annotStrokes.push(annotCurrStroke);
+              annotCurrStroke = null;
+            }
+            const info = getPinchInfo();
+            annotPinchStart = {
+              dist: info.dist,
+              midX: info.midX,
+              midY: info.midY,
+              scale: annotScale,
+              tx: annotTx,
+              ty: annotTy
+            };
+            return;
+          }
           const scaleW = Math.max(1, cvs.width / 800);
-          annotCurrStroke = { mode: annotMode, color: annotColor, width: annotWidth * scaleW, pts: [getPos(ev)] };
+          annotCurrStroke = {
+            mode: annotMode,
+            color: annotColor,
+            width: (annotWidth * scaleW) / Math.sqrt(Math.max(1, annotScale)),
+            pts: [getPos(ev)]
+          };
           redrawAnnotCanvas();
         };
         cvs.onpointermove = (ev) => {
+          if (annotPointers.has(ev.pointerId)) {
+            annotPointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+          }
+          if (annotPointers.size >= 2 && annotPinchStart) {
+            ev.preventDefault();
+            const info = getPinchInfo();
+            const nextScale = Math.min(5, Math.max(1, annotPinchStart.scale * (info.dist / annotPinchStart.dist)));
+            const vpRect = vp ? vp.getBoundingClientRect() : { left: 0, top: 0 };
+            const relMidX = info.midX - vpRect.left;
+            const relMidY = info.midY - vpRect.top;
+            const startRelX = annotPinchStart.midX - vpRect.left;
+            const startRelY = annotPinchStart.midY - vpRect.top;
+            const ratio = nextScale / annotPinchStart.scale;
+            annotScale = nextScale;
+            if (annotScale <= 1.01) {
+              annotScale = 1;
+              annotTx = 0;
+              annotTy = 0;
+            } else {
+              annotTx = relMidX - (startRelX - annotPinchStart.tx) * ratio;
+              annotTy = relMidY - (startRelY - annotPinchStart.ty) * ratio;
+            }
+            applyAnnotTransform();
+            return;
+          }
           if (!annotCurrStroke) return;
           ev.preventDefault();
           annotCurrStroke.pts.push(getPos(ev));
           redrawAnnotCanvas();
         };
-        const endPtr = () => {
+        const endPtr = (ev) => {
+          annotPointers.delete(ev.pointerId);
+          if (annotPointers.size < 2) annotPinchStart = null;
           if (!annotCurrStroke) return;
           annotStrokes.push(annotCurrStroke);
           annotCurrStroke = null;
@@ -5255,6 +5370,12 @@
         };
         cvs.onpointerup = endPtr;
         cvs.onpointercancel = endPtr;
+        if (vp) {
+          vp.onwheel = (we) => {
+            we.preventDefault();
+            window.zoomAnnotBy(we.deltaY < 0 ? 0.35 : -0.35);
+          };
+        }
       };
       bgImg.src = annotOrigBlobUrl;
     } catch (err) {
@@ -6245,32 +6366,31 @@
     window.updateAftercarePreview();
   };
 
+  function buildAftercareFixedMessage() {
+    return [
+      "안녕하세요, 아미뷰티센터입니다 :)",
+      "오늘 시술은 만족스러우셨나요?",
+      "믿고 찾아주셔서 진심으로 감사드립니다.",
+      "사진 비교해 보니 많이 좋아지셨네요!",
+      "",
+      "주의사항과 전후사진 함께 보내드립니다.",
+      "후관리 잘 챙겨 주시고,",
+      "궁금하신 점 있으시면 언제든 편하게 연락 주세요 😄",
+      "",
+      "시간 되실 때 소중한 리뷰 한 줄 남겨주시면 저희에게 큰 도움이 됩니다 😄",
+      ...buildSelectedReviewLines()
+    ].join("\n");
+  }
+
   window.updateAftercarePreview = function () {
     const box = document.getElementById("atPreviewBox");
     if (!box) return;
-    const prog = (document.getElementById("atProgInput")?.value || "").trim() || "맞춤 관리";
-    const note = (document.getElementById("atAftercareNote")?.value || "").trim() || "보습과 자외선 차단에 신경 써 주세요.";
-    const rem = (document.getElementById("atRemInput")?.value || "").trim() || "일반 관리 완료";
     const hasPhoto = (document.querySelectorAll(".at-photo-chk:checked").length + selectedAftercareGuideUrls.size) > 0;
-    const msg = [
-      "[아미뷰티센터 시술 후 관리 안내]",
-      "",
-      "안녕하세요 :)",
-      "오늘 아미뷰티센터를 방문해 주셔서 감사합니다.",
-      "",
-      `■ 오늘 받으신 관리 : ${prog}`,
-      "■ 시술 후 주의사항 :",
-      note,
-      "",
-      `■ 회원권/잔여 안내 : ${rem}`,
-      ...buildSelectedReviewLines(),
-      "",
-      "☎ 010-9956-7972"
-    ].join("\n");
+    const msg = buildAftercareFixedMessage();
     box.innerHTML = `
       <div class="at-preview-card">
         <div class="at-preview-head" style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-          <span>💛 카톡 알림톡 미리보기</span>
+          <span>💛 카톡 안내 미리보기</span>
           <button type="button" class="btn btn-sm btn-outline" style="padding:2px 8px; font-size:11px;" onclick="copyAftercareMsgOnly(this)">📋 문구만 복사</button>
         </div>
         <div class="at-preview-body">${escapeHtml(msg)}</div>
@@ -6407,24 +6527,14 @@
     ).join("");
 
     document.getElementById("editModalBody").innerHTML = `
-      <h3 style="margin-bottom:10px;">💛 ${escapeHtml(c.name)}님 시술 후 알림톡 발송</h3>
-      <div class="field"><label>오늘 받으신 관리명</label><input type="text" id="atProgInput" value="${escapeHtml(defaultProg)}" oninput="updateAftercarePreview()" /></div>
+      <h3 style="margin-bottom:10px;">💛 시술 후 카톡 · 알림톡 보내기</h3>
       <div class="field">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; gap:6px; flex-wrap:wrap;">
-          <label style="margin:0;">시술 후 주의사항 (수정 후 저장 가능)</label>
-          <button type="button" class="btn btn-sm btn-outline" onclick="saveCurrentAftercarePreset()">💾 현재 프리셋 저장</button>
-        </div>
-        <div class="quick-treat-chips" style="margin-bottom:6px;">${presetBtns}</div>
-        <textarea id="atAftercareNote" rows="3" oninput="updateAftercarePreview()">${escapeHtml(presets[activeAftercarePresetKey])}</textarea>
-      </div>
-      <div class="field"><label>회원권 / 잔여 안내</label><input type="text" id="atRemInput" value="${escapeHtml(defaultRem)}" oninput="updateAftercarePreview()" /></div>
-      <div class="field">
-        <label>첨부할 사진 선택 (카톡 알림톡 버튼으로 비밀번호 없이 바로 열립니다)</label>
+        <label>1. 첨부할 사진 선택 (카톡 알림톡 버튼으로 비밀번호 없이 바로 열립니다)</label>
         <div style="max-height:170px; overflow-y:auto;">${photoItems || '<p style="font-size:12px; color:var(--muted);">등록된 사진이 없습니다. (안내 문구만 발송)</p>'}</div>
       </div>
       <div class="field">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
-          <label style="margin:0;">📋 시술 주의사항 이미지 보관함 (눌러서 함께 첨부)</label>
+          <label style="margin:0;">2. 📋 시술 주의사항 이미지 보관함 (눌러서 함께 첨부)</label>
           <label class="btn btn-sm btn-outline" style="cursor:pointer; margin:0;">
             + 추가
             <input type="file" accept="image/*" style="display:none;" onchange="handleAddAftercareGuideImage(event)" />
@@ -6434,7 +6544,7 @@
       </div>
       <div class="field">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
-          <label style="margin:0;">⭐ 후기 링크 함께 보내기 (선택)</label>
+          <label style="margin:0;">3. ⭐ 후기 링크 함께 보내기 (선택)</label>
           <button type="button" class="btn btn-sm btn-outline" onclick="toggleReviewLinksEditor()">🔗 링크 설정</button>
         </div>
         <div id="atReviewChipsBox" class="quick-treat-chips" style="margin-top:6px;"></div>
@@ -6462,23 +6572,7 @@
   let pendingMyKakaoKey = "";
 
   function buildAftercareShareText(custName) {
-    const prog = (document.getElementById("atProgInput")?.value || "").trim() || "맞춤 관리";
-    const note = (document.getElementById("atAftercareNote")?.value || "").trim() || "보습과 자외선 차단에 신경 써 주세요.";
-    const rem = (document.getElementById("atRemInput")?.value || "").trim() || "일반 관리 완료";
-    return [
-      "안녕하세요 :)",
-      "오늘 아미뷰티센터를 방문해 주셔서 감사합니다.",
-      "",
-      `■ 오늘 받으신 관리 : ${prog}`,
-      "■ 시술 후 주의사항 :",
-      note,
-      "",
-      `■ 회원권/잔여 안내 : ${rem}`,
-      ...buildSelectedReviewLines(),
-      "",
-      "궁금한 점이 있으시면 언제든 편하게 연락 주세요!",
-      "☎ 010-9956-7972"
-    ].join("\n");
+    return buildAftercareFixedMessage();
   }
 
   async function urlToPngBlob(url) {
@@ -6704,9 +6798,17 @@
   window.submitAftercareAlimtalk = async function (cid) {
     const c = state.customers.find((x) => x.id === cid);
     if (!c || !c.phone) return;
-    const prog = (document.getElementById("atProgInput").value || "").trim() || "맞춤 관리";
-    const note = (document.getElementById("atAftercareNote").value || "").trim() || "보습과 자외선 차단에 신경 써 주세요.";
-    const rem = (document.getElementById("atRemInput").value || "").trim() || "일반 관리 완료";
+    const latestVisit = (c.visits || [])[0];
+    const defaultProg = (latestVisit && latestVisit.name) ? latestVisit.name : "아미뷰티 1:1 맞춤 관리";
+    const remCnt = (c.packages || []).reduce((acc, p) => acc + Math.max(0, p.total - p.used), 0);
+    const prepaid = Number(c.prepaid || 0);
+    const remParts = [];
+    if (remCnt > 0) remParts.push(`회원권 잔여 ${remCnt}회`);
+    if (prepaid > 0) remParts.push(`선불액 ${prepaid.toLocaleString()}원`);
+    const defaultRem = remParts.length ? remParts.join(" · ") : "일반 1회 관리 완료";
+    const prog = (document.getElementById("atProgInput")?.value || "").trim() || defaultProg;
+    const note = (document.getElementById("atAftercareNote")?.value || "").trim() || "첨부된 주의사항 이미지를 확인해 주세요.";
+    const rem = (document.getElementById("atRemInput")?.value || "").trim() || defaultRem;
     const custPhotoUrls = Array.from(document.querySelectorAll(".at-photo-chk:checked")).map((el) => el.value);
     const guideUrls = Array.from(selectedAftercareGuideUrls);
     const photoUrls = [...custPhotoUrls, ...guideUrls];
